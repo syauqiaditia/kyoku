@@ -1,6 +1,8 @@
 package id.uqi.kyoku.ui
 
 import android.Manifest
+import android.net.Uri
+import android.content.Intent
 import java.util.Locale
 import android.bluetooth.BluetoothManager
 import android.content.ComponentName
@@ -38,6 +40,9 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.ime
@@ -80,6 +85,7 @@ import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.RepeatOne
 import androidx.compose.material.icons.rounded.Search
@@ -148,6 +154,8 @@ import androidx.core.content.ContextCompat
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
+import id.uqi.kyoku.data.AppUpdateInfo
+import id.uqi.kyoku.data.AppUpdater
 import id.uqi.kyoku.data.AuthState
 import id.uqi.kyoku.data.BluetoothDeviceRule
 import id.uqi.kyoku.data.DataProfile
@@ -367,6 +375,18 @@ private fun PlayerRoot(
     var showBluetoothDialog by remember { mutableStateOf(false) }
     var showSleepTimerDialog by remember { mutableStateOf(false) }
     var showEqualizerDialog by remember { mutableStateOf(false) }
+    var availableUpdate by remember { mutableStateOf<AppUpdateInfo?>(null) }
+    var checkingUpdate by remember { mutableStateOf(false) }
+    val appVersion = remember { AppUpdater.currentVersionName(activity) }
+
+    LaunchedEffect(Unit) {
+        val update = withContext(Dispatchers.IO) {
+            AppUpdater.checkForUpdate(activity, force = false).getOrNull()
+        }
+        if (update != null) {
+            availableUpdate = update
+        }
+    }
     var sleepRemainingMs by remember { mutableLongStateOf(0L) }
 
     LaunchedEffect(sleepTimerEndMs) {
@@ -1077,6 +1097,37 @@ private fun PlayerRoot(
                             Spacer(Modifier.width(8.dp))
                             Text("Whitelist Bluetooth", fontSize = 13.sp, maxLines = 1)
                         }
+                        OutlinedButton(
+                            enabled = !checkingUpdate,
+                            onClick = {
+                                checkingUpdate = true
+                                scope.launch {
+                                    val result = withContext(Dispatchers.IO) {
+                                        AppUpdater.checkForUpdate(activity, force = true)
+                                    }
+                                    checkingUpdate = false
+                                    result.onSuccess { info ->
+                                        if (info != null) {
+                                            showAccountDialog = false
+                                            availableUpdate = info
+                                        } else {
+                                            toast("Sudah versi terbaru (v$appVersion)")
+                                        }
+                                    }.onFailure { err ->
+                                        toast(err.message ?: "Gagal cek update")
+                                    }
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth().height(48.dp),
+                        ) {
+                            Icon(Icons.Rounded.SystemUpdate, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                if (checkingUpdate) "Mengecek update..." else "Cek Update (v$appVersion)",
+                                fontSize = 13.sp,
+                                maxLines = 1,
+                            )
+                        }
                     }
                 },
                 confirmButton = {
@@ -1142,6 +1193,25 @@ private fun PlayerRoot(
                     DriveModeStore.applyEqProfile(activity, builtInEqProfiles.first())
                 },
                 onDismiss = { showEqualizerDialog = false },
+            )
+        }
+
+        availableUpdate?.let { info ->
+            UpdateAvailableDialog(
+                info = info,
+                currentVersion = appVersion,
+                onUpdate = {
+                    val target = info.apkUrl ?: info.htmlUrl
+                    val opened = runCatching {
+                        activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(target)))
+                    }.isSuccess
+                    if (!opened) toast("Tidak bisa membuka tautan update")
+                    availableUpdate = null
+                },
+                onDismiss = {
+                    AppUpdater.ignoreVersion(activity, info.version)
+                    availableUpdate = null
+                },
             )
         }
 
@@ -3192,6 +3262,74 @@ private fun EqualizerDialog(
         confirmButton = {
             TextButton(onClick = onDismiss) {
                 Text("Tutup", color = Ink)
+            }
+        },
+    )
+}
+
+
+@Composable
+private fun UpdateAvailableDialog(
+    info: AppUpdateInfo,
+    currentVersion: String,
+    onUpdate: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = SurfaceBase,
+        icon = {
+            Icon(
+                imageVector = Icons.Rounded.SystemUpdate,
+                contentDescription = null,
+                tint = AccentInk,
+                modifier = Modifier.size(28.dp),
+            )
+        },
+        title = {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("Update Tersedia", color = Ink, fontWeight = FontWeight.Bold)
+                Text(
+                    "v${info.version} • terpasang v$currentVersion",
+                    color = AccentInk,
+                    fontSize = 12.sp,
+                )
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 260.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    "Silahkan update untuk mendapatkan pengalaman yang lebih baik.",
+                    color = Ink,
+                    fontSize = 14.sp,
+                )
+                if (info.notes.isNotBlank()) {
+                    HorizontalDivider(color = DividerColor)
+                    Text(
+                        info.notes.take(800),
+                        color = InkMuted,
+                        fontSize = 12.sp,
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = onUpdate,
+                colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Ink),
+            ) {
+                Text("Update", fontSize = 13.sp, maxLines = 1)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Abaikan", color = InkMuted, fontSize = 13.sp)
             }
         },
     )
