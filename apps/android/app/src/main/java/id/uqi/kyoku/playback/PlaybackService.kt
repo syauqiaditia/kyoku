@@ -632,7 +632,7 @@ class PlaybackService : MediaSessionService() {
                         .build()
                     val item = MediaItem.Builder()
                         .setMediaId(audio.videoId)
-                        .setCustomCacheKey(audio.videoId)
+                        .setCustomCacheKey(if (isPinnedNow) audio.videoId else "${audio.videoId}_${audio.itag}")
                         .setUri(audio.url)
                         .setMediaMetadata(meta)
                         .build()

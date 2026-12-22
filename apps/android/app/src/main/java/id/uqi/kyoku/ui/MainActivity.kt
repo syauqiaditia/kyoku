@@ -2617,7 +2617,7 @@ private fun NowPlayingSheet(
                         selected = p == profile,
                         onClick = { onSelectProfile(p) },
                         label = { Text("${p.label} ${p.maxKbps}", fontSize = 11.sp) },
-                        colors = FilterChipDefaults.filterChipColors(selectedContainerColor = SurfaceHigh, selectedLabelColor = Ink),
+                        colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Accent, selectedLabelColor = Ink),
                     )
                 }
             }

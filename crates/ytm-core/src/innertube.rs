@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use crate::DataProfile;
 
 pub const VISIONOS_UA: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15";
-pub const IOS_PRODUCER_UA: &str = "com.google.ios.youtubeproducer/0.147.945 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)";
+pub const IOS_PRODUCER_UA: &str = "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)";
 pub const PLAYER_ENDPOINT: &str = "https://youtubei.googleapis.com/youtubei/v1/player?prettyPrint=false";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -39,10 +39,11 @@ const VISIONOS: ClientProfile = ClientProfile {
     os_version: "26.5.23O471",
 };
 
+// Uses YouTube IOS (20.10.4) so tracks blocked on VISIONOS still return Opus 249/250/251 + AAC 139/140.
 const IOS_PRODUCER: ClientProfile = ClientProfile {
-    name: "IOS_PRODUCER",
-    id: "92",
-    version: "0.147.945",
+    name: "IOS",
+    id: "5",
+    version: "20.10.4",
     ua: IOS_PRODUCER_UA,
     model: "iPhone16,2",
     os: "iPhone",
@@ -186,10 +187,12 @@ pub fn pick_audio_for_profile(
         .map(Vec::as_slice)
         .unwrap_or_default();
 
+    // Keep all 3 profiles distinct on both Wi-Fi and cellular:
+    // Saver -> Opus 250 (~67-81 kbps), Balanced -> AAC 140 (~129 kbps), High -> Opus 251 (~134-160 kbps).
     let order: &[u64] = match (profile, on_wifi) {
-        (DataProfile::Saver, _) => &[250, 249, 139, 251, 140],
-        (DataProfile::Balanced, false) => &[250, 140, 251, 139],
-        (DataProfile::Balanced, true) | (DataProfile::High, _) => &[251, 140, 250, 139],
+        (DataProfile::Saver, _) => &[250, 249, 139, 140, 251],
+        (DataProfile::Balanced, _) => &[140, 250, 251, 249, 139],
+        (DataProfile::High, _) => &[251, 140, 250, 249, 139],
     };
 
     let ua = client.profile().ua;
@@ -368,15 +371,18 @@ mod tests {
     }
 
     #[test]
-    fn high_and_wifi_balanced_pick_high_opus_skipping_dub() {
+    fn profiles_pick_distinct_streams_skipping_dub() {
         let resp = sample_player_response();
-        let s1 = pick_audio_for_profile(&resp, DataProfile::Balanced, true, PlayerClient::VisionOs)
+        let saver = pick_audio_for_profile(&resp, DataProfile::Saver, true, PlayerClient::VisionOs)
             .unwrap();
-        let s2 = pick_audio_for_profile(&resp, DataProfile::High, false, PlayerClient::VisionOs)
+        let balanced = pick_audio_for_profile(&resp, DataProfile::Balanced, true, PlayerClient::VisionOs)
             .unwrap();
-        assert_eq!(s1.itag, 251);
-        assert_eq!(s1.url, "https://example.com/orig-251.webm");
-        assert_eq!(s2.itag, 251);
+        let high = pick_audio_for_profile(&resp, DataProfile::High, false, PlayerClient::VisionOs)
+            .unwrap();
+        assert_eq!(saver.itag, 250);
+        assert_eq!(balanced.itag, 140);
+        assert_eq!(high.itag, 251);
+        assert_eq!(high.url, "https://example.com/orig-251.webm");
     }
 
     #[test]
