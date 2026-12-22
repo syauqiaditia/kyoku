@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name">Kyoku</string>
+    <string name="widget_description">Kontrol pemutar Kyoku langsung dari layar utama</string>
 </resources>

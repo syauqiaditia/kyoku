@@ -43,6 +43,7 @@ import id.uqi.kyoku.data.InnertubeClient
 import id.uqi.kyoku.data.LyricsCache
 import id.uqi.kyoku.data.RepeatMode
 import id.uqi.kyoku.driving.DriveModeStore
+import id.uqi.kyoku.widget.KyokuPlayerWidget
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -51,6 +52,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -74,6 +76,7 @@ class PlaybackService : MediaLibraryService() {
     private var loudnessJob: Job? = null
     private var eqJob: Job? = null
     private var profileJob: Job? = null
+    private var widgetJob: Job? = null
     private var currentItag = -1
     @Volatile
     private var lastAutoSearchResults: List<TrackItem> = emptyList()
@@ -203,6 +206,13 @@ class PlaybackService : MediaLibraryService() {
             DriveModeStore.loudnessNormEnabled.collect {
                 launch(Dispatchers.Main) { applyLoudnessGain() }
             }
+        }
+        widgetJob = serviceScope.launch {
+            DriveModeStore.nowPlaying
+                .distinctUntilChangedBy { Triple(it.trackId to it.title, it.artist to it.isPlaying, it.artworkUrl) }
+                .collect { state ->
+                    KyokuPlayerWidget.updateAll(this@PlaybackService, state)
+                }
         }
         eqJob = serviceScope.launch {
             combine(DriveModeStore.eqEnabled, DriveModeStore.eqBandsMb) { enabled, bands ->
@@ -1018,6 +1028,7 @@ class PlaybackService : MediaLibraryService() {
         loudnessJob?.cancel()
         eqJob?.cancel()
         profileJob?.cancel()
+        widgetJob?.cancel()
         runCatching { loudnessEnhancer?.release() }
         loudnessEnhancer = null
         loudnessSessionId = C.AUDIO_SESSION_ID_UNSET
