@@ -77,9 +77,9 @@ Real measurements on this repo (no estimates):
 | Metric | Measured Value |
 | --- | --- |
 | Rust native library (`libytm_ffi.so`, `arm64-v8a` stripped) | **`574 KB`** (16 KB ELF aligned) |
+| Android Release APK (`app-release.apk`, R8 + shrunk, signed) | **`3.3 MB`** |
 | Android Debug APK (`app-debug.apk`) | **`20 MB`** |
-| Android Release APK (`app-release-unsigned.apk`, no R8 yet) | **`14 MB`** |
-| Device RAM (`TOTAL PSS`, debug build, `SM-A155F` Android 16) | **`~146 MB`** |
+| Device RAM (`TOTAL PSS`, release build, `SM-A155F` Android 16) | **`~58 MB`** (launch, debug ~146 MB) |
 | Audio disk cache limit (`SimpleCache`, LRU) | **`250 MiB`** (user-clearable) |
 | Core Rust unit tests (`ytm-core` + `ytm-ffi`) | **`21 passed, 0 failed`** |
 
@@ -141,7 +141,7 @@ kyoku/
 | Queue actions & Up Next Radio | Ready | Play Next, Add to Queue, Add to Playlist, `/next` (`RDAMVM`) radio |
 | Synced lyrics & Karaoke view | Ready | `LRCLIB` sweep bar, offset `-0.5s / 0.0s / +0.5s`, scrub slider |
 | Bluetooth Driving Mode & whitelist | Ready | `bondedDevices` picker, Auto Play / Auto Pause, lock screen & notif controls |
-| Signed R8 release build | Planned | Unsigned release builds cleanly (`14 MB`); minify + keystore signing next |
+| Signed R8 release build | Ready | **`3.3 MB`** APK (`isMinifyEnabled` + `isShrinkResources` + ProGuard keep rules; local `keystore.properties` gitignored) |
 | AI vocal separation (Karaoke) | Not included | Mid-Side DSP was tested and removed due to muffled audio quality |
 | iOS app (`SwiftUI` + `AVAudioSession`) | Planned | Shared Rust core already cross-compiles for `aarch64-apple-ios` |
 
@@ -183,7 +183,7 @@ cd apps/android
 # Debug APK (installable, ~20 MB)
 ./gradlew assembleDebug
 
-# Release APK (unsigned, unminified, ~14 MB)
+# Release APK (R8 minified + resource shrunk, ~3.3 MB; signed if keystore.properties exists)
 ./gradlew assembleRelease
 ```
 
