@@ -1,0 +1,2582 @@
+package id.uqi.ytmmobile.ui
+
+import android.Manifest
+import android.bluetooth.BluetoothManager
+import android.content.ComponentName
+import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Bundle
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.OptIn
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.AccountCircle
+import androidx.compose.material.icons.rounded.Bluetooth
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.DirectionsCar
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.NorthWest
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.Lyrics
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionToken
+import id.uqi.ytmmobile.data.AuthState
+import id.uqi.ytmmobile.data.BluetoothDeviceRule
+import id.uqi.ytmmobile.data.DataProfile
+import id.uqi.ytmmobile.data.SessionStore
+import id.uqi.ytmmobile.data.FeedCache
+import id.uqi.ytmmobile.data.HomePage
+import id.uqi.ytmmobile.data.HomeShelf
+import id.uqi.ytmmobile.data.InnertubeClient
+import id.uqi.ytmmobile.data.LocalPlaylist
+import id.uqi.ytmmobile.data.LyricsData
+import id.uqi.ytmmobile.data.NowPlayingState
+import id.uqi.ytmmobile.data.PlaylistCard
+import id.uqi.ytmmobile.data.SearchSuggestion
+import id.uqi.ytmmobile.data.TrackItem
+import id.uqi.ytmmobile.data.YtmCoreNative
+import id.uqi.ytmmobile.driving.DriveModeStore
+import id.uqi.ytmmobile.playback.AudioCacheManager
+import id.uqi.ytmmobile.playback.PlaybackService
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+// Aeri desktop palette (src/theme.rs), contrast-verified WCAG AA.
+private val Bg = Color(0xFF0C0A0E)
+private val SurfaceBase = Color(0xFF1C1820)
+private val SurfaceHigh = Color(0xFF26222A)
+private val Ink = Color(0xFFF2F0F5)
+private val InkMuted = Color(0xFFB2ACBA)
+private val Accent = Color(0xFFFF3048)
+private val AccentInk = Color(0xFFFF5C70)
+private val DividerColor = Color(0xFF2A2530)
+
+private val AeriScheme = darkColorScheme(
+    primary = Accent,
+    onPrimary = Bg,
+    secondary = AccentInk,
+    background = Bg,
+    surface = SurfaceBase,
+    surfaceVariant = SurfaceHigh,
+    onBackground = Ink,
+    onSurface = Ink,
+    onSurfaceVariant = InkMuted,
+    outline = DividerColor,
+)
+
+private val HOME_GENRES = listOf(
+    "Semua",
+    "Pop Indo",
+    "Pop",
+    "Indie",
+    "Rock",
+    "Hip-Hop",
+    "K-Pop",
+    "Jazz",
+    "Akustik",
+)
+
+private enum class AppTab(val label: String, val icon: ImageVector) {
+    HOME("Beranda", Icons.Rounded.Home),
+    SEARCH("Cari", Icons.Rounded.Search),
+    QUEUE("Antrian", Icons.AutoMirrored.Rounded.QueueMusic),
+    LYRICS("Lirik", Icons.Rounded.Lyrics),
+}
+
+private fun formatTime(ms: Long): String {
+    val totalSec = (ms / 1000L).coerceAtLeast(0L)
+    return "%d:%02d".format(totalSec / 60L, totalSec % 60L)
+}
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
+        super.onCreate(savedInstanceState)
+        SessionStore.load(this)
+        DriveModeStore.loadSavedData(this)
+        setContent {
+            MaterialTheme(colorScheme = AeriScheme) {
+                Surface(modifier = Modifier.fillMaxSize(), color = Bg) {
+                    AppEntry(this)
+                }
+            }
+        }
+    }
+}
+
+
+@Composable
+private fun AppEntry(activity: ComponentActivity) {
+    val authState by SessionStore.authState.collectAsState()
+    var splashDone by rememberSaveable { mutableStateOf(false) }
+    var showWebLogin by remember { mutableStateOf(false) }
+    var loginError by remember { mutableStateOf<String?>(null) }
+
+    if (!splashDone) {
+        SplashScreen(onFinished = { splashDone = true })
+        return
+    }
+
+    if (showWebLogin) {
+        GoogleWebViewLoginScreen(
+            onCookieCaptured = { cookie ->
+                val ok = SessionStore.saveSignedInCookie(activity, cookie)
+                showWebLogin = false
+                if (ok) {
+                    FeedCache.clearAll(activity)
+                    loginError = null
+                    Toast.makeText(activity, "Berhasil masuk YouTube Music", Toast.LENGTH_SHORT).show()
+                } else {
+                    loginError = "Cookie sesi tidak lengkap. Coba masuk ulang."
+                }
+            },
+            onCancel = { showWebLogin = false },
+        )
+        return
+    }
+
+    if (authState == AuthState.UNDECIDED) {
+        OnboardingScreen(
+            errorMessage = loginError,
+            onLoginWithGoogle = {
+                loginError = null
+                showWebLogin = true
+            },
+            onContinueAsGuest = {
+                SessionStore.continueAsGuest(activity)
+            },
+        )
+        return
+    }
+
+    PlayerRoot(
+        activity = activity,
+        authState = authState,
+        onRequestSignIn = {
+            loginError = null
+            showWebLogin = true
+        },
+        onSignOut = {
+            SessionStore.signOut(activity)
+            FeedCache.clearAll(activity)
+            Toast.makeText(activity, "Keluar dari akun", Toast.LENGTH_SHORT).show()
+        },
+    )
+}
+
+@OptIn(UnstableApi::class)
+@Composable
+private fun PlayerRoot(
+    activity: ComponentActivity,
+    authState: AuthState,
+    onRequestSignIn: () -> Unit,
+    onSignOut: () -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    val isDriving by DriveModeStore.isDriving.collectAsState()
+    val device by DriveModeStore.connectedDevice.collectAsState()
+    val profile by DriveModeStore.dataProfile.collectAsState()
+    val nowPlaying by DriveModeStore.nowPlaying.collectAsState()
+    val queue by DriveModeStore.queue.collectAsState()
+    val currentIndex by DriveModeStore.currentIndex.collectAsState()
+    val lyrics by DriveModeStore.lyrics.collectAsState()
+    val lyricOffsetMs by DriveModeStore.lyricOffsetMs.collectAsState()
+    val favorites by DriveModeStore.favorites.collectAsState()
+    val localPlaylists by DriveModeStore.localPlaylists.collectAsState()
+    val autoDriveEnabled by DriveModeStore.autoDriveEnabled.collectAsState()
+    val autoRadioEnabled by DriveModeStore.autoRadioEnabled.collectAsState()
+    val btRules by DriveModeStore.btRules.collectAsState()
+    val accountName by SessionStore.accountName.collectAsState()
+    val accountPhotoUrl by SessionStore.accountPhotoUrl.collectAsState()
+
+    var activeTab by remember { mutableStateOf(AppTab.HOME) }
+    var showNowPlaying by remember { mutableStateOf(false) }
+    var controller by remember { mutableStateOf<MediaController?>(null) }
+    var positionMs by remember { mutableLongStateOf(0L) }
+    var durationMs by remember { mutableLongStateOf(0L) }
+    var cacheBytes by remember { mutableLongStateOf(0L) }
+
+    // Per-genre in-memory + persistent disk cache (0ms switch, no reload!).
+    var selectedGenre by remember { mutableStateOf("Semua") }
+    var genrePages by remember { mutableStateOf<Map<String, HomePage>>(emptyMap()) }
+    var homeLoading by remember { mutableStateOf(false) }
+    var homeRefreshing by remember { mutableStateOf(false) }
+    var homeLoadingMore by remember { mutableStateOf(false) }
+    var homeError by remember { mutableStateOf<String?>(null) }
+
+    // Playlist drill-down overlay state (online or local).
+    var openedPlaylistTitle by remember { mutableStateOf<String?>(null) }
+    var openedPlaylistTracks by remember { mutableStateOf<List<TrackItem>>(emptyList()) }
+    var openedPlaylistLoading by remember { mutableStateOf(false) }
+    var openedPlaylistError by remember { mutableStateOf<String?>(null) }
+
+    // Add-to-playlist modal target track, account dialog, & Bluetooth whitelist dialog.
+    var playlistPickerTrack by remember { mutableStateOf<TrackItem?>(null) }
+    var showAccountDialog by remember { mutableStateOf(false) }
+    var showBluetoothDialog by remember { mutableStateOf(false) }
+
+    // YouTube Music Library playlists (synced when signed in, cached locally).
+    var ytmPlaylists by remember { mutableStateOf<List<PlaylistCard>>(emptyList()) }
+    var ytmPlaylistsLoading by remember { mutableStateOf(false) }
+    var ytmPlaylistsError by remember { mutableStateOf<String?>(null) }
+
+    fun toast(msg: String) {
+        Toast.makeText(activity, msg, Toast.LENGTH_SHORT).show()
+    }
+
+    fun refreshCacheSize() {
+        cacheBytes = AudioCacheManager.totalCacheBytes(activity)
+    }
+
+    fun loadHomeForGenre(genre: String, forceRefresh: Boolean = false) {
+        selectedGenre = genre
+        homeError = null
+
+        if (!forceRefresh) {
+            // 1. Instant hit from in-memory map.
+            if (genrePages.containsKey(genre)) {
+                homeLoading = false
+                return
+            }
+            // 2. Instant hit from persistent disk cache.
+            val disk = FeedCache.getFeed(activity, "home_$genre")
+            if (disk != null && disk.shelves.isNotEmpty()) {
+                genrePages = genrePages + (genre to disk)
+                homeLoading = false
+                return
+            }
+        }
+
+        if (forceRefresh) homeRefreshing = true else homeLoading = true
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                if (genre == "Semua") {
+                    val homeRes = InnertubeClient.fetchHomePage("id", "ID").getOrNull()
+                    val explore = InnertubeClient.fetchExploreShelves("id", "ID").getOrDefault(emptyList())
+                    val merged = ((homeRes?.shelves ?: emptyList()) + explore.filter { sh ->
+                        sh.title.contains("Album", ignoreCase = true) ||
+                            sh.title.contains("Trending", ignoreCase = true)
+                    }).distinctBy { it.title }
+                    if (merged.isEmpty()) Result.failure(Exception("Gagal memuat rekomendasi."))
+                    else Result.success(HomePage(merged, homeRes?.continuation))
+                } else {
+                    val songsPage = InnertubeClient.searchSongsPage("$genre hits").getOrNull()
+                    val pls = InnertubeClient.searchPlaylists("$genre playlist").getOrDefault(emptyList())
+                    val shelves = buildList {
+                        if (pls.isNotEmpty()) add(HomeShelf("Playlist $genre", emptyList(), pls.take(10)))
+                        if (!songsPage?.songs.isNullOrEmpty()) add(HomeShelf("Lagu $genre", songsPage!!.songs, emptyList()))
+                    }
+                    if (shelves.isEmpty()) Result.failure(Exception("Tidak ada rekomendasi $genre."))
+                    else Result.success(HomePage(shelves, songsPage?.continuation))
+                }
+            }
+            homeLoading = false
+            homeRefreshing = false
+            result.onSuccess { page ->
+                genrePages = genrePages + (genre to page)
+                FeedCache.putFeed(activity, "home_$genre", page)
+            }.onFailure { homeError = it.message ?: "Gagal memuat rekomendasi." }
+        }
+    }
+
+    fun loadMoreForGenre(genre: String) {
+        if (homeLoading || homeRefreshing || homeLoadingMore) return
+        val current = genrePages[genre] ?: return
+        val token = current.continuation ?: return
+        homeLoadingMore = true
+        scope.launch {
+            val next = withContext(Dispatchers.IO) {
+                if (genre == "Semua") {
+                    InnertubeClient.fetchHomeMore(token, "id", "ID").getOrNull()?.let { more ->
+                        val merged = (current.shelves + more.shelves).distinctBy { it.title }
+                        HomePage(merged, more.continuation)
+                    }
+                } else {
+                    InnertubeClient.searchSongsMore(token).getOrNull()?.let { more ->
+                        val updatedShelves = current.shelves.map { sh ->
+                            if (sh.songs.isEmpty()) sh
+                            else {
+                                val existing = sh.songs.map { it.videoId }.toHashSet()
+                                val fresh = more.songs.filter { existing.add(it.videoId) }
+                                sh.copy(songs = sh.songs + fresh)
+                            }
+                        }
+                        HomePage(updatedShelves, more.continuation)
+                    }
+                }
+            }
+            homeLoadingMore = false
+            if (next != null) {
+                genrePages = genrePages + (genre to next)
+                FeedCache.putFeed(activity, "home_$genre", next)
+            }
+        }
+    }
+
+    fun openOnlinePlaylist(card: PlaylistCard, forceRefresh: Boolean = false) {
+        openedPlaylistTitle = card.title
+        openedPlaylistError = null
+        if (!forceRefresh) {
+            val cached = FeedCache.getPlaylist(activity, card.browseId)
+            if (cached != null && cached.isNotEmpty()) {
+                openedPlaylistTracks = cached
+                openedPlaylistLoading = false
+                return
+            }
+        }
+        openedPlaylistTracks = emptyList()
+        openedPlaylistLoading = true
+        scope.launch {
+            val res = withContext(Dispatchers.IO) { InnertubeClient.browsePlaylist(card.browseId) }
+            openedPlaylistLoading = false
+            res.onSuccess {
+                openedPlaylistTracks = it
+                FeedCache.putPlaylist(activity, card.browseId, it)
+            }.onFailure { openedPlaylistError = it.message ?: "Gagal membuka playlist." }
+        }
+    }
+
+    fun loadYtmLibraryPlaylists(forceRefresh: Boolean = false) {
+        if (authState != AuthState.SIGNED_IN) {
+            ytmPlaylists = emptyList()
+            ytmPlaylistsError = null
+            ytmPlaylistsLoading = false
+            return
+        }
+        ytmPlaylistsError = null
+        if (!forceRefresh) {
+            val cached = FeedCache.getSavedPlaylists(activity)
+            if (cached != null && cached.isNotEmpty()) {
+                ytmPlaylists = cached
+                ytmPlaylistsLoading = false
+                return
+            }
+        }
+        ytmPlaylistsLoading = true
+        scope.launch {
+            val res = withContext(Dispatchers.IO) { InnertubeClient.fetchSavedPlaylists("id", "ID") }
+            ytmPlaylistsLoading = false
+            res.onSuccess { list ->
+                ytmPlaylists = list.filterNot { it.browseId == "VLLM" || it.browseId == "LM" }
+                FeedCache.putSavedPlaylists(activity, ytmPlaylists)
+            }.onFailure {
+                ytmPlaylistsError = it.message ?: "Gagal memuat playlist YouTube Music."
+            }
+        }
+    }
+
+    fun openLocalPlaylist(pl: LocalPlaylist) {
+        openedPlaylistTitle = pl.name
+        openedPlaylistTracks = pl.tracks
+        openedPlaylistError = null
+        openedPlaylistLoading = false
+    }
+
+    fun togglePlayPause() {
+        val c = controller
+        if (c != null && nowPlaying.trackId.isNotBlank()) {
+            val next = !c.isPlaying
+            DriveModeStore.updateNowPlaying { it.copy(isPlaying = next) }
+            if (next) c.play() else c.pause()
+        } else if (nowPlaying.trackId.isNotBlank()) {
+            PlaybackService.sendAction(
+                activity,
+                if (nowPlaying.isPlaying) PlaybackService.ACTION_PAUSE else PlaybackService.ACTION_PLAY,
+            )
+        }
+    }
+
+    // Route Next/Prev directly to PlaybackService so it never gets dropped silently by MediaController.
+    fun skipNext() {
+        if (queue.isEmpty()) {
+            toast("Antrian kosong")
+            return
+        }
+        PlaybackService.sendAction(activity, PlaybackService.ACTION_NEXT)
+    }
+
+    fun skipPrev() {
+        if (queue.isEmpty()) {
+            toast("Antrian kosong")
+            return
+        }
+        PlaybackService.sendAction(activity, PlaybackService.ACTION_PREV)
+    }
+
+    fun playTracks(tracks: List<TrackItem>, idx: Int) {
+        if (idx !in tracks.indices) return
+        val t = tracks[idx]
+        DriveModeStore.setQueue(tracks, idx)
+        DriveModeStore.updateNowPlaying {
+            it.copy(
+                trackId = t.videoId,
+                title = t.title,
+                artist = t.artist,
+                artworkUrl = t.thumbnailUrl,
+                isPlaying = true,
+                isBuffering = true,
+            )
+        }
+        PlaybackService.playIndex(activity, idx)
+    }
+
+    fun playNextTrack(track: TrackItem) {
+        val shouldStart = DriveModeStore.insertPlayNext(track)
+        if (shouldStart) {
+            playTracks(listOf(track), 0)
+        } else {
+            toast("Diputar berikutnya: ${track.title}")
+        }
+    }
+
+    fun addTrackToQueue(track: TrackItem) {
+        val shouldStart = DriveModeStore.appendToQueue(track)
+        if (shouldStart) {
+            playTracks(listOf(track), 0)
+        } else {
+            toast("Ditambah ke antrian: ${track.title}")
+        }
+    }
+
+    val permLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions(),
+    ) {}
+
+    LaunchedEffect(Unit) {
+        val perms = buildList {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) add(Manifest.permission.BLUETOOTH_CONNECT)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) add(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        if (perms.isNotEmpty()) permLauncher.launch(perms.toTypedArray())
+        loadHomeForGenre("Semua")
+        refreshCacheSize()
+    }
+
+    var lastAuthState by remember { mutableStateOf(authState) }
+    LaunchedEffect(authState) {
+        if (authState == AuthState.SIGNED_IN) {
+            val res = withContext(Dispatchers.IO) { InnertubeClient.fetchAccountProfile() }
+            res.onSuccess { (name, photo) ->
+                if (name != null || photo != null) {
+                    SessionStore.saveAccountProfile(activity, name, photo)
+                }
+            }
+            loadYtmLibraryPlaylists(forceRefresh = false)
+        } else {
+            ytmPlaylists = emptyList()
+        }
+        if (authState != lastAuthState) {
+            lastAuthState = authState
+            genrePages = emptyMap()
+            FeedCache.clearAll(activity)
+            loadHomeForGenre(selectedGenre, forceRefresh = true)
+            if (authState == AuthState.SIGNED_IN) {
+                loadYtmLibraryPlaylists(forceRefresh = true)
+            }
+        }
+    }
+
+    DisposableEffect(activity) {
+        val token = SessionToken(activity, ComponentName(activity, PlaybackService::class.java))
+        val future = MediaController.Builder(activity, token).buildAsync()
+        future.addListener({ controller = future.get() }, ContextCompat.getMainExecutor(activity))
+        onDispose {
+            MediaController.releaseFuture(future)
+            controller = null
+        }
+    }
+
+    LaunchedEffect(nowPlaying.isPlaying, controller, activeTab) {
+        val interval = if (activeTab == AppTab.LYRICS) 120L else 350L
+        while (nowPlaying.isPlaying && controller != null) {
+            positionMs = controller?.currentPosition?.coerceAtLeast(0L) ?: 0L
+            durationMs = controller?.duration?.coerceAtLeast(0L) ?: nowPlaying.durationMs
+            delay(interval)
+        }
+    }
+
+    val adjustedPositionMs = (positionMs + lyricOffsetMs).coerceAtLeast(0L)
+    val activeLyricIndex = remember(lyrics, adjustedPositionMs) {
+        val lines = lyrics?.lines ?: return@remember -1
+        if (lyrics?.synced != true) return@remember -1
+        lines.indexOfLast { (it.timeMs ?: Long.MAX_VALUE) <= adjustedPositionMs }
+    }
+    val activeLine = if (activeLyricIndex >= 0) lyrics?.lines?.getOrNull(activeLyricIndex)?.text.orEmpty() else ""
+
+    BackHandler(enabled = showNowPlaying || openedPlaylistTitle != null || isDriving) {
+        when {
+            isDriving -> DriveModeStore.setDriving(false)
+            showNowPlaying -> showNowPlaying = false
+            openedPlaylistTitle != null -> openedPlaylistTitle = null
+        }
+    }
+
+    if (isDriving) {
+        DrivingScreen(
+            deviceName = device ?: "Bluetooth",
+            state = nowPlaying,
+            activeLyric = activeLine,
+            onPrev = ::skipPrev,
+            onTogglePlay = ::togglePlayPause,
+            onNext = ::skipNext,
+            onOpenBluetoothSettings = { showBluetoothDialog = true },
+            onExitDriving = { DriveModeStore.setDriving(false) },
+        )
+        if (showBluetoothDialog) {
+            BluetoothSettingsDialog(
+                activity = activity,
+                autoDriveEnabled = autoDriveEnabled,
+                rules = btRules,
+                onToggleAutoDrive = { DriveModeStore.setAutoDriveEnabled(activity, it) },
+                onUpsertDevice = { addr, name, play, pause ->
+                    DriveModeStore.upsertDeviceRule(activity, addr, name, play, pause)
+                },
+                onRemoveDeviceByAddress = { DriveModeStore.removeDeviceRuleByAddress(activity, it) },
+                onRemoveRuleAt = { DriveModeStore.removeRuleAt(activity, it) },
+                onDismiss = { showBluetoothDialog = false },
+            )
+        }
+        return
+    }
+
+    Box(modifier = Modifier.fillMaxSize().background(Bg)) {
+        Scaffold(
+            modifier = Modifier.fillMaxSize().safeDrawingPadding(),
+            containerColor = Bg,
+            bottomBar = {
+                Column(modifier = Modifier.background(Bg)) {
+                    val imeOpen = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+                    if (!imeOpen && nowPlaying.trackId.isNotBlank()) {
+                        MiniPlayerBar(
+                            state = nowPlaying,
+                            progress = if (durationMs > 0L) (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f,
+                            onOpenNowPlaying = { showNowPlaying = true },
+                            onTogglePlay = ::togglePlayPause,
+                            onNext = ::skipNext,
+                        )
+                    }
+                    if (!imeOpen) NavigationBar(containerColor = SurfaceBase, tonalElevation = 0.dp) {
+                        AppTab.entries.forEach { tab ->
+                            NavigationBarItem(
+                                selected = activeTab == tab && openedPlaylistTitle == null,
+                                onClick = {
+                                    openedPlaylistTitle = null
+                                    activeTab = tab
+                                    if (tab == AppTab.QUEUE) refreshCacheSize()
+                                },
+                                icon = { Icon(tab.icon, contentDescription = tab.label) },
+                                label = { Text(tab.label, fontSize = 11.sp, maxLines = 1) },
+                                colors = NavigationBarItemDefaults.colors(
+                                    selectedIconColor = AccentInk,
+                                    selectedTextColor = Ink,
+                                    indicatorColor = SurfaceHigh,
+                                    unselectedIconColor = InkMuted,
+                                    unselectedTextColor = InkMuted,
+                                ),
+                            )
+                        }
+                    }
+                }
+            },
+        ) { padding ->
+            Box(modifier = Modifier.fillMaxSize().padding(padding)) {
+                if (openedPlaylistTitle != null) {
+                    PlaylistDetailScreen(
+                        title = openedPlaylistTitle.orEmpty(),
+                        tracks = openedPlaylistTracks,
+                        loading = openedPlaylistLoading,
+                        error = openedPlaylistError,
+                        favorites = favorites,
+                        currentTrackId = nowPlaying.trackId,
+                        onBack = { openedPlaylistTitle = null },
+                        onPlay = ::playTracks,
+                        onPlayNext = ::playNextTrack,
+                        onAddToQueue = ::addTrackToQueue,
+                        onAddToPlaylist = { playlistPickerTrack = it },
+                        onToggleFav = { DriveModeStore.toggleFavorite(activity, it) },
+                    )
+                } else {
+                    when (activeTab) {
+                        AppTab.HOME -> HomeScreen(
+                            selectedGenre = selectedGenre,
+                            shelves = genrePages[selectedGenre]?.shelves.orEmpty(),
+                            hasMore = genrePages[selectedGenre]?.continuation != null,
+                            loading = homeLoading && genrePages[selectedGenre] == null,
+                            refreshing = homeRefreshing,
+                            loadingMore = homeLoadingMore,
+                            error = if (genrePages[selectedGenre] == null) homeError else null,
+                            favorites = favorites,
+                            currentTrackId = nowPlaying.trackId,
+                            profile = profile,
+                            onSelectGenre = { g -> loadHomeForGenre(g, forceRefresh = false) },
+                            onRefresh = { loadHomeForGenre(selectedGenre, forceRefresh = true) },
+                            onLoadMore = { loadMoreForGenre(selectedGenre) },
+                            authState = authState,
+                            accountName = accountName,
+                            accountPhotoUrl = accountPhotoUrl,
+                            onOpenAccount = { showAccountDialog = true },
+                            onOpenDriving = { DriveModeStore.setDriving(true, "Manual") },
+                            onOpenPlaylist = ::openOnlinePlaylist,
+                            onPlay = ::playTracks,
+                            onPlayNext = ::playNextTrack,
+                            onAddToQueue = ::addTrackToQueue,
+                            onAddToPlaylist = { playlistPickerTrack = it },
+                            onToggleFav = { DriveModeStore.toggleFavorite(activity, it) },
+                        )
+                        AppTab.SEARCH -> SearchScreen(
+                            favorites = favorites,
+                            currentTrackId = nowPlaying.trackId,
+                            onOpenPlaylist = ::openOnlinePlaylist,
+                            onPlay = ::playTracks,
+                            onPlayNext = ::playNextTrack,
+                            onAddToQueue = ::addTrackToQueue,
+                            onAddToPlaylist = { playlistPickerTrack = it },
+                            onToggleFav = { DriveModeStore.toggleFavorite(activity, it) },
+                        )
+                        AppTab.QUEUE -> QueueScreen(
+                            queue = queue,
+                            currentIndex = currentIndex,
+                            favorites = favorites,
+                            playlists = localPlaylists,
+                            authState = authState,
+                            ytmPlaylists = ytmPlaylists,
+                            ytmPlaylistsLoading = ytmPlaylistsLoading,
+                            ytmPlaylistsError = ytmPlaylistsError,
+                            onRefreshYtmPlaylists = { loadYtmLibraryPlaylists(forceRefresh = true) },
+                            onOpenLikedSongs = {
+                                openOnlinePlaylist(
+                                    PlaylistCard(browseId = "LM", title = "Lagu Disukai", subtitle = "YouTube Music"),
+                                    forceRefresh = false,
+                                )
+                            },
+                            onOpenOnlinePlaylist = { card -> openOnlinePlaylist(card, forceRefresh = false) },
+                            onRequestSignIn = onRequestSignIn,
+                            cacheBytes = cacheBytes,
+                            onClearCache = {
+                                AudioCacheManager.clearCache(activity)
+                                refreshCacheSize()
+                                toast("Cache audio dihapus")
+                            },
+                            onPlayIndex = { idx -> playTracks(queue, idx) },
+                            onPlayFavorites = { idx -> playTracks(favorites, idx) },
+                            onPlayNext = ::playNextTrack,
+                            onAddToQueue = ::addTrackToQueue,
+                            onAddToPlaylist = { playlistPickerTrack = it },
+                            onOpenLocalPlaylist = ::openLocalPlaylist,
+                            onCreatePlaylist = { name ->
+                                DriveModeStore.createPlaylist(activity, name)
+                                toast("Playlist '$name' dibuat")
+                            },
+                            onDeletePlaylist = { pl ->
+                                DriveModeStore.deletePlaylist(activity, pl.id)
+                                toast("Playlist dihapus")
+                            },
+                            onToggleFav = { DriveModeStore.toggleFavorite(activity, it) },
+                        )
+                        AppTab.LYRICS -> LyricsScreen(
+                            state = nowPlaying,
+                            lyrics = lyrics,
+                            activeIndex = activeLyricIndex,
+                            positionMs = adjustedPositionMs,
+                            rawPositionMs = positionMs,
+                            durationMs = durationMs.coerceAtLeast(nowPlaying.durationMs),
+                            lyricOffsetMs = lyricOffsetMs,
+                            onShiftOffset = DriveModeStore::shiftLyricOffset,
+                            onResetOffset = DriveModeStore::resetLyricOffset,
+                            onPrev = ::skipPrev,
+                            onTogglePlay = ::togglePlayPause,
+                            onNext = ::skipNext,
+                            onSeekTo = { ms ->
+                                positionMs = ms
+                                controller?.seekTo(ms)
+                            },
+                        )
+                    }
+                }
+            }
+        }
+
+        AnimatedVisibility(
+            visible = showNowPlaying,
+            enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
+            exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(),
+        ) {
+            val currentTrack = queue.getOrNull(currentIndex)
+            val isFav = currentTrack != null && favorites.any { it.videoId == currentTrack.videoId }
+            NowPlayingSheet(
+                state = nowPlaying,
+                positionMs = positionMs,
+                durationMs = durationMs.coerceAtLeast(nowPlaying.durationMs),
+                activeLyric = activeLine,
+                isFav = isFav,
+                profile = profile,
+                onSelectProfile = DriveModeStore::setDataProfile,
+                onDismiss = { showNowPlaying = false },
+                onToggleFav = {
+                    currentTrack?.let { DriveModeStore.toggleFavorite(activity, it) }
+                },
+                onAddToPlaylist = {
+                    currentTrack?.let { playlistPickerTrack = it }
+                },
+                onSeek = { ms ->
+                    positionMs = ms
+                    controller?.seekTo(ms)
+                },
+                onPrev = ::skipPrev,
+                onTogglePlay = ::togglePlayPause,
+                onNext = ::skipNext,
+                onOpenLyrics = {
+                    showNowPlaying = false
+                    activeTab = AppTab.LYRICS
+                },
+                onOpenDriving = {
+                    showNowPlaying = false
+                    DriveModeStore.setDriving(true, "Manual")
+                },
+            )
+        }
+
+        if (showAccountDialog) {
+            AlertDialog(
+                onDismissRequest = { showAccountDialog = false },
+                containerColor = SurfaceBase,
+                title = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (authState == AuthState.SIGNED_IN && !accountPhotoUrl.isNullOrBlank()) {
+                            AlbumArtwork(
+                                url = accountPhotoUrl,
+                                contentDescription = accountName ?: "Profil",
+                                cornerRadius = 18.dp,
+                                maxPx = 128,
+                                modifier = Modifier.size(36.dp).clip(CircleShape),
+                            )
+                            Spacer(Modifier.width(10.dp))
+                        }
+                        Text(
+                            if (authState == AuthState.SIGNED_IN) (accountName ?: "Akun YouTube Music") else "Mode Tamu (Guest)",
+                            color = Ink,
+                        )
+                    }
+                },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text(
+                            if (authState == AuthState.SIGNED_IN) {
+                                "Sesi tersimpan terenkripsi di Android Keystore. Rekomendasi Beranda dan Playlist mengikuti akunmu."
+                            } else {
+                                "Masuk dengan akun YouTube Music untuk sinkron algoritma rekomendasi dan playlist pribadimu."
+                            },
+                            color = InkMuted,
+                            fontSize = 13.sp,
+                        )
+                        HorizontalDivider(color = DividerColor)
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Up Next Radio", color = Ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                                Text("Lanjut putar lagu mirip saat antrian habis", color = InkMuted, fontSize = 11.sp)
+                            }
+                            Spacer(Modifier.width(12.dp))
+                            Switch(
+                                checked = autoRadioEnabled,
+                                onCheckedChange = { DriveModeStore.setAutoRadioEnabled(activity, it) },
+                                colors = SwitchDefaults.colors(checkedTrackColor = Accent, checkedThumbColor = Bg),
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                showAccountDialog = false
+                                showBluetoothDialog = true
+                            },
+                            modifier = Modifier.fillMaxWidth().height(48.dp),
+                        ) {
+                            Icon(Icons.Rounded.Bluetooth, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("Whitelist Bluetooth", fontSize = 13.sp, maxLines = 1)
+                        }
+                    }
+                },
+                confirmButton = {
+                    if (authState == AuthState.SIGNED_IN) {
+                        TextButton(onClick = { showAccountDialog = false; onSignOut() }) {
+                            Text("Keluar Akun", color = AccentInk)
+                        }
+                    } else {
+                        TextButton(onClick = { showAccountDialog = false; onRequestSignIn() }) {
+                            Text("Masuk YouTube Music", color = AccentInk)
+                        }
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showAccountDialog = false }) {
+                        Text("Tutup", color = InkMuted)
+                    }
+                },
+            )
+        }
+
+        if (showBluetoothDialog) {
+            BluetoothSettingsDialog(
+                activity = activity,
+                autoDriveEnabled = autoDriveEnabled,
+                rules = btRules,
+                onToggleAutoDrive = { DriveModeStore.setAutoDriveEnabled(activity, it) },
+                onUpsertDevice = { addr, name, play, pause ->
+                    DriveModeStore.upsertDeviceRule(activity, addr, name, play, pause)
+                },
+                onRemoveDeviceByAddress = { DriveModeStore.removeDeviceRuleByAddress(activity, it) },
+                onRemoveRuleAt = { DriveModeStore.removeRuleAt(activity, it) },
+                onDismiss = { showBluetoothDialog = false },
+            )
+        }
+
+        playlistPickerTrack?.let { target ->
+            AddToPlaylistDialog(
+                track = target,
+                playlists = localPlaylists,
+                onDismiss = { playlistPickerTrack = null },
+                onPick = { pl ->
+                    DriveModeStore.addTrackToPlaylist(activity, pl.id, target)
+                    playlistPickerTrack = null
+                    toast("Ditambah ke '${pl.name}'")
+                },
+                onCreate = { name ->
+                    val pl = DriveModeStore.createPlaylist(activity, name, target)
+                    playlistPickerTrack = null
+                    toast("Disimpan ke playlist '${pl.name}'")
+                },
+            )
+        }
+    }
+}
+
+@kotlin.OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun HomeScreen(
+    selectedGenre: String,
+    shelves: List<HomeShelf>,
+    hasMore: Boolean,
+    loading: Boolean,
+    refreshing: Boolean,
+    loadingMore: Boolean,
+    error: String?,
+    favorites: List<TrackItem>,
+    currentTrackId: String,
+    profile: DataProfile,
+    onSelectGenre: (String) -> Unit,
+    onRefresh: () -> Unit,
+    onLoadMore: () -> Unit,
+    authState: AuthState,
+    accountName: String?,
+    accountPhotoUrl: String?,
+    onOpenAccount: () -> Unit,
+    onOpenDriving: () -> Unit,
+    onOpenPlaylist: (PlaylistCard) -> Unit,
+    onPlay: (List<TrackItem>, Int) -> Unit,
+    onPlayNext: (TrackItem) -> Unit,
+    onAddToQueue: (TrackItem) -> Unit,
+    onAddToPlaylist: (TrackItem) -> Unit,
+    onToggleFav: (TrackItem) -> Unit,
+) {
+    val listState = rememberLazyListState()
+    LaunchedEffect(listState, selectedGenre, hasMore, loadingMore) {
+        snapshotFlow {
+            val info = listState.layoutInfo
+            val last = info.visibleItemsInfo.lastOrNull()?.index ?: 0
+            last to info.totalItemsCount
+        }.collect { (last, total) ->
+            if (hasMore && !loadingMore && total > 3 && last >= total - 3) {
+                onLoadMore()
+            }
+        }
+    }
+
+    PullToRefreshBox(
+        isRefreshing = refreshing,
+        onRefresh = onRefresh,
+        modifier = Modifier.fillMaxSize(),
+    ) {
+    LazyColumn(
+        state = listState,
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(bottom = 20.dp),
+    ) {
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp, top = 12.dp, bottom = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 4.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) { KyokuMark(size = 28.dp); Spacer(Modifier.width(8.dp)); Text("Kyoku", color = Ink, fontSize = 24.sp, fontWeight = FontWeight.Bold, maxLines = 1) }
+                    Text(
+                        "${if (authState == AuthState.SIGNED_IN) (accountName ?: "Akun YTM") else "Tamu"} • ${profile.label} ${profile.maxKbps} kbps",
+                        color = InkMuted,
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                    IconButton(onClick = onRefresh) {
+                        Icon(Icons.Rounded.Refresh, contentDescription = "Muat ulang rekomendasi", tint = Ink)
+                    }
+                    IconButton(onClick = onOpenDriving) {
+                        Icon(Icons.Rounded.DirectionsCar, contentDescription = "Buka Mode Perjalanan", tint = AccentInk)
+                    }
+                    IconButton(onClick = onOpenAccount) {
+                        if (authState == AuthState.SIGNED_IN && !accountPhotoUrl.isNullOrBlank()) {
+                            AlbumArtwork(
+                                url = accountPhotoUrl,
+                                contentDescription = accountName ?: "Profil YouTube Music",
+                                cornerRadius = 15.dp,
+                                maxPx = 128,
+                                modifier = Modifier.size(30.dp).clip(CircleShape),
+                            )
+                        } else {
+                            Icon(
+                                Icons.Rounded.AccountCircle,
+                                contentDescription = if (authState == AuthState.SIGNED_IN) "Akun YouTube Music" else "Mode Tamu, masuk akun",
+                                tint = if (authState == AuthState.SIGNED_IN) AccentInk else InkMuted,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        item {
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.padding(bottom = 8.dp),
+            ) {
+                items(HOME_GENRES) { genre ->
+                    FilterChip(
+                        selected = genre == selectedGenre,
+                        onClick = { onSelectGenre(genre) },
+                        label = { Text(genre, fontSize = 12.sp) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = Accent,
+                            selectedLabelColor = Bg,
+                            containerColor = SurfaceBase,
+                            labelColor = Ink,
+                        ),
+                    )
+                }
+            }
+        }
+
+        if (loading) {
+            item {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(top = 56.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    CircularProgressIndicator(color = Accent, modifier = Modifier.size(32.dp))
+                    Spacer(Modifier.height(12.dp))
+                    Text("Memuat $selectedGenre...", color = InkMuted, fontSize = 13.sp)
+                }
+            }
+            return@LazyColumn
+        }
+
+        if (error != null) {
+            item {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 48.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(error, color = AccentInk, fontSize = 14.sp)
+                    Spacer(Modifier.height(12.dp))
+                    OutlinedButton(onClick = onRefresh) { Text("Coba lagi") }
+                }
+            }
+            return@LazyColumn
+        }
+
+        shelves.forEach { shelf ->
+            item(key = "hdr-${shelf.title}") {
+                Text(
+                    shelf.title,
+                    color = Ink,
+                    fontSize = 19.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 10.dp),
+                )
+            }
+            if (shelf.playlists.isNotEmpty()) {
+                item(key = "pl-${shelf.title}") {
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        items(shelf.playlists) { card ->
+                            PlaylistTile(card = card, onClick = { onOpenPlaylist(card) })
+                        }
+                    }
+                }
+            }
+            if (shelf.songs.isNotEmpty()) {
+                itemsIndexed(shelf.songs) { idx, track ->
+                    TrackRow(
+                        track = track,
+                        isActive = track.videoId == currentTrackId,
+                        isFav = favorites.any { it.videoId == track.videoId },
+                        onClick = { onPlay(shelf.songs, idx) },
+                        onPlayNext = { onPlayNext(track) },
+                        onAddToQueue = { onAddToQueue(track) },
+                        onAddToPlaylist = { onAddToPlaylist(track) },
+                        onToggleFav = { onToggleFav(track) },
+                    )
+                }
+            }
+        }
+
+        if (loadingMore) {
+            item(key = "home-load-more") {
+                Box(Modifier.fillMaxWidth().padding(vertical = 18.dp), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(color = Accent, modifier = Modifier.size(24.dp), strokeWidth = 2.5.dp)
+                }
+            }
+        }
+    }
+    }
+}
+
+@Composable
+private fun PlaylistTile(card: PlaylistCard, onClick: () -> Unit) {
+    Column(
+        modifier = Modifier
+            .width(146.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .padding(bottom = 4.dp),
+    ) {
+        AlbumArtwork(
+            url = card.thumbnailUrl,
+            contentDescription = card.title,
+            cornerRadius = 12.dp,
+            maxPx = 300,
+            modifier = Modifier.size(146.dp),
+        )
+        Spacer(Modifier.height(8.dp))
+        Text(
+            card.title,
+            color = Ink,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (card.subtitle.isNotBlank()) {
+            Text(card.subtitle, color = InkMuted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+@Composable
+private fun PlaylistDetailScreen(
+    title: String,
+    tracks: List<TrackItem>,
+    loading: Boolean,
+    error: String?,
+    favorites: List<TrackItem>,
+    currentTrackId: String,
+    onBack: () -> Unit,
+    onPlay: (List<TrackItem>, Int) -> Unit,
+    onPlayNext: (TrackItem) -> Unit,
+    onAddToQueue: (TrackItem) -> Unit,
+    onAddToPlaylist: (TrackItem) -> Unit,
+    onToggleFav: (TrackItem) -> Unit,
+) {
+    Column(modifier = Modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(onClick = onBack) {
+                Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Kembali", tint = Ink)
+            }
+            Text(title, color = Ink, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            if (tracks.isNotEmpty()) {
+                Button(
+                    onClick = { onPlay(tracks, 0) },
+                    colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Bg),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                    modifier = Modifier.padding(end = 8.dp),
+                ) {
+                    Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Putar", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                }
+            }
+        }
+        when {
+            loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Accent) }
+            error != null -> Text(error, color = AccentInk, modifier = Modifier.padding(20.dp))
+            tracks.isEmpty() -> Text("Playlist kosong.", color = InkMuted, modifier = Modifier.padding(20.dp))
+            else -> LazyColumn(modifier = Modifier.fillMaxSize()) {
+                itemsIndexed(tracks) { idx, t ->
+                    TrackRow(
+                        track = t,
+                        isActive = t.videoId == currentTrackId,
+                        isFav = favorites.any { it.videoId == t.videoId },
+                        onClick = { onPlay(tracks, idx) },
+                        onPlayNext = { onPlayNext(t) },
+                        onAddToQueue = { onAddToQueue(t) },
+                        onAddToPlaylist = { onAddToPlaylist(t) },
+                        onToggleFav = { onToggleFav(t) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SearchScreen(
+    favorites: List<TrackItem>,
+    currentTrackId: String,
+    onOpenPlaylist: (PlaylistCard) -> Unit,
+    onPlay: (List<TrackItem>, Int) -> Unit,
+    onPlayNext: (TrackItem) -> Unit,
+    onAddToQueue: (TrackItem) -> Unit,
+    onAddToPlaylist: (TrackItem) -> Unit,
+    onToggleFav: (TrackItem) -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    val keyboard = LocalSoftwareKeyboardController.current
+    var query by remember { mutableStateOf("") }
+    var searchMode by remember { mutableIntStateOf(0) }
+    var songResults by remember { mutableStateOf<List<TrackItem>>(emptyList()) }
+    var songContinuation by remember { mutableStateOf<String?>(null) }
+    var playlistResults by remember { mutableStateOf<List<PlaylistCard>>(emptyList()) }
+    var statusText by remember { mutableStateOf("") }
+    var isError by remember { mutableStateOf(false) }
+    var isLoading by remember { mutableStateOf(false) }
+    var isLoadingMore by remember { mutableStateOf(false) }
+    var suggestions by remember { mutableStateOf<List<SearchSuggestion>>(emptyList()) }
+    var showSuggestions by remember { mutableStateOf(true) }
+    val searchListState = rememberLazyListState()
+
+    // Debounced live search autocomplete (220ms) including account history when signed in.
+    LaunchedEffect(query, showSuggestions) {
+        if (!showSuggestions) return@LaunchedEffect
+        val trimmed = query.trim()
+        if (trimmed.isNotEmpty() && runCatching { YtmCoreNative.extractVideoId(trimmed) }.getOrDefault("").isNotBlank()) {
+            suggestions = emptyList()
+            return@LaunchedEffect
+        }
+        delay(220L)
+        val res = withContext(Dispatchers.IO) { InnertubeClient.fetchSuggestions(trimmed) }
+        res.onSuccess { suggestions = it }
+    }
+
+    fun submitSearch(overrideQuery: String? = null) {
+        val trimmed = (overrideQuery ?: query).trim()
+        if (trimmed.isEmpty() || isLoading) return
+        if (overrideQuery != null) query = overrideQuery
+        showSuggestions = false
+        keyboard?.hide()
+        val directId = runCatching { YtmCoreNative.extractVideoId(trimmed) }.getOrDefault("")
+        if (directId.isNotBlank()) {
+            onPlay(listOf(TrackItem(directId, directId, "YouTube Music")), 0)
+            statusText = "Membuka ID $directId"
+            isError = false
+            return
+        }
+        isLoading = true
+        isError = false
+        statusText = "Mencari..."
+        scope.launch {
+            if (searchMode == 0) {
+                val res = withContext(Dispatchers.IO) { InnertubeClient.searchSongsPage(trimmed) }
+                isLoading = false
+                res.onSuccess { page ->
+                    songResults = page.songs
+                    songContinuation = page.continuation
+                    statusText = if (page.songs.isEmpty()) "Tidak ada hasil lagu." else "${page.songs.size} lagu"
+                }.onFailure {
+                    isError = true
+                    statusText = it.message ?: "Gagal mencari lagu."
+                }
+            } else {
+                val res = withContext(Dispatchers.IO) { InnertubeClient.searchPlaylists(trimmed) }
+                isLoading = false
+                res.onSuccess {
+                    playlistResults = it
+                    statusText = if (it.isEmpty()) "Tidak ada hasil playlist." else "${it.size} playlist"
+                }.onFailure {
+                    isError = true
+                    statusText = it.message ?: "Gagal mencari playlist."
+                }
+            }
+        }
+    }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+            Text("Cari", color = Ink, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(10.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(SurfaceBase)
+                    .padding(horizontal = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    Icons.Rounded.Search,
+                    contentDescription = null,
+                    tint = InkMuted,
+                    modifier = Modifier.size(20.dp),
+                )
+                Spacer(Modifier.width(10.dp))
+                Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                    if (query.isEmpty()) {
+                        Text(
+                            "Lagu, artis, atau link YouTube",
+                            color = InkMuted,
+                            fontSize = 15.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    BasicTextField(
+                        value = query,
+                        onValueChange = {
+                            query = it
+                            showSuggestions = true
+                        },
+                        singleLine = true,
+                        textStyle = TextStyle(color = Ink, fontSize = 15.sp),
+                        cursorBrush = SolidColor(Accent),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(onSearch = { submitSearch() }),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                if (query.isNotEmpty()) {
+                    IconButton(
+                        onClick = { query = ""; showSuggestions = true },
+                        modifier = Modifier.size(36.dp),
+                    ) {
+                        Icon(
+                            Icons.Rounded.Close,
+                            contentDescription = "Hapus pencarian",
+                            tint = InkMuted,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                FilterChip(
+                    selected = searchMode == 0,
+                    onClick = { searchMode = 0; if (query.isNotBlank()) submitSearch() },
+                    label = { Text("Lagu", fontSize = 12.sp) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = Accent,
+                        selectedLabelColor = Bg,
+                        containerColor = SurfaceBase,
+                        labelColor = Ink,
+                    ),
+                )
+                FilterChip(
+                    selected = searchMode == 1,
+                    onClick = { searchMode = 1; if (query.isNotBlank()) submitSearch() },
+                    label = { Text("Playlist", fontSize = 12.sp) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = Accent,
+                        selectedLabelColor = Bg,
+                        containerColor = SurfaceBase,
+                        labelColor = Ink,
+                    ),
+                )
+                Spacer(Modifier.weight(1f))
+                if (statusText.isNotBlank()) {
+                    Text(
+                        statusText,
+                        color = if (isError) AccentInk else InkMuted,
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+
+        if (showSuggestions && suggestions.isNotEmpty()) {
+            LazyColumn(modifier = Modifier.fillMaxSize()) {
+                items(suggestions) { item ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { submitSearch(item.query) }
+                            .padding(start = 16.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = if (item.isHistory) Icons.Rounded.History else Icons.Rounded.Search,
+                            contentDescription = null,
+                            tint = if (item.isHistory) AccentInk else InkMuted,
+                            modifier = Modifier.size(19.dp),
+                        )
+                        Spacer(Modifier.width(14.dp))
+                        Text(
+                            text = item.query,
+                            color = Ink,
+                            fontSize = 15.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        IconButton(
+                            onClick = { query = item.query; showSuggestions = true },
+                            modifier = Modifier.size(44.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.NorthWest,
+                                contentDescription = "Isi kata kunci",
+                                tint = InkMuted,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+                    HorizontalDivider(color = DividerColor, modifier = Modifier.padding(horizontal = 16.dp))
+                }
+            }
+        } else if (isLoading) {
+            Box(Modifier.fillMaxWidth().padding(top = 36.dp), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(color = Accent, modifier = Modifier.size(28.dp))
+            }
+        } else if (searchMode == 0) {
+            LaunchedEffect(searchListState, songContinuation, isLoadingMore) {
+                snapshotFlow {
+                    val info = searchListState.layoutInfo
+                    val last = info.visibleItemsInfo.lastOrNull()?.index ?: 0
+                    last to info.totalItemsCount
+                }.collect { (last, total) ->
+                    val tok = songContinuation
+                    if (tok != null && !isLoadingMore && total > 3 && last >= total - 3) {
+                        isLoadingMore = true
+                        val more = withContext(Dispatchers.IO) { InnertubeClient.searchSongsMore(tok).getOrNull() }
+                        isLoadingMore = false
+                        if (more != null) {
+                            val seen = songResults.map { it.videoId }.toHashSet()
+                            val fresh = more.songs.filter { seen.add(it.videoId) }
+                            songResults = songResults + fresh
+                            songContinuation = more.continuation
+                            statusText = "${songResults.size} lagu"
+                        }
+                    }
+                }
+            }
+            LazyColumn(state = searchListState, modifier = Modifier.fillMaxSize()) {
+                itemsIndexed(songResults) { idx, t ->
+                    TrackRow(
+                        track = t,
+                        isActive = t.videoId == currentTrackId,
+                        isFav = favorites.any { it.videoId == t.videoId },
+                        onClick = { onPlay(songResults, idx) },
+                        onPlayNext = { onPlayNext(t) },
+                        onAddToQueue = { onAddToQueue(t) },
+                        onAddToPlaylist = { onAddToPlaylist(t) },
+                        onToggleFav = { onToggleFav(t) },
+                    )
+                }
+                if (isLoadingMore) {
+                    item(key = "search-more") {
+                        Box(Modifier.fillMaxWidth().padding(vertical = 16.dp), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(color = Accent, modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
+                        }
+                    }
+                }
+            }
+        } else {
+            LazyColumn(modifier = Modifier.fillMaxSize()) {
+                items(playlistResults) { pl ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth().clickable { onOpenPlaylist(pl) }.padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        AlbumArtwork(url = pl.thumbnailUrl, contentDescription = pl.title, cornerRadius = 8.dp, maxPx = 192, modifier = Modifier.size(52.dp))
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(pl.title, color = Ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (pl.subtitle.isNotBlank()) Text(pl.subtitle, color = InkMuted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                    HorizontalDivider(color = DividerColor, modifier = Modifier.padding(horizontal = 16.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun QueueScreen(
+    queue: List<TrackItem>,
+    currentIndex: Int,
+    favorites: List<TrackItem>,
+    playlists: List<LocalPlaylist>,
+    authState: AuthState,
+    ytmPlaylists: List<PlaylistCard>,
+    ytmPlaylistsLoading: Boolean,
+    ytmPlaylistsError: String?,
+    onRefreshYtmPlaylists: () -> Unit,
+    onOpenLikedSongs: () -> Unit,
+    onOpenOnlinePlaylist: (PlaylistCard) -> Unit,
+    onRequestSignIn: () -> Unit,
+    cacheBytes: Long,
+    onClearCache: () -> Unit,
+    onPlayIndex: (Int) -> Unit,
+    onPlayFavorites: (Int) -> Unit,
+    onPlayNext: (TrackItem) -> Unit,
+    onAddToQueue: (TrackItem) -> Unit,
+    onAddToPlaylist: (TrackItem) -> Unit,
+    onOpenLocalPlaylist: (LocalPlaylist) -> Unit,
+    onCreatePlaylist: (String) -> Unit,
+    onDeletePlaylist: (LocalPlaylist) -> Unit,
+    onToggleFav: (TrackItem) -> Unit,
+) {
+    var mode by remember { mutableIntStateOf(0) } // 0=Antrian, 1=Favorit, 2=Playlist
+    var showCreateDialog by remember { mutableStateOf(false) }
+    val cacheMb = "%.1f MB".format(cacheBytes / (1024.0 * 1024.0))
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text("Antrian", color = Ink, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+                TextButton(onClick = onClearCache) {
+                    Text("Cache $cacheMb", color = InkMuted, fontSize = 11.sp)
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(selected = mode == 0, onClick = { mode = 0 }, label = { Text("Putar (${queue.size})") })
+                FilterChip(selected = mode == 1, onClick = { mode = 1 }, label = { Text("Favorit (${favorites.size})") })
+                FilterChip(
+                    selected = mode == 2,
+                    onClick = { mode = 2 },
+                    label = { Text("Playlist (${playlists.size + if (authState == AuthState.SIGNED_IN) ytmPlaylists.size + 1 else 0})") },
+                )
+            }
+        }
+
+        when (mode) {
+            2 -> {
+                LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp)) {
+                    if (authState == AuthState.SIGNED_IN) {
+                        item {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text("YouTube Music", color = Ink, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                                IconButton(onClick = onRefreshYtmPlaylists) {
+                                    Icon(Icons.Rounded.Refresh, contentDescription = "Segarkan playlist", tint = InkMuted, modifier = Modifier.size(20.dp))
+                                }
+                            }
+                        }
+                        item {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { onOpenLikedSongs() }
+                                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Box(
+                                    modifier = Modifier.size(48.dp).clip(RoundedCornerShape(10.dp)).background(SurfaceHigh),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(Icons.Rounded.Favorite, contentDescription = null, tint = AccentInk, modifier = Modifier.size(24.dp))
+                                }
+                                Spacer(Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("Lagu Disukai", color = Ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                                    Text("Sinkron dari akun YouTube Music", color = InkMuted, fontSize = 12.sp)
+                                }
+                            }
+                            HorizontalDivider(color = DividerColor, modifier = Modifier.padding(horizontal = 16.dp))
+                        }
+                        if (ytmPlaylistsLoading && ytmPlaylists.isEmpty()) {
+                            item {
+                                Box(modifier = Modifier.fillMaxWidth().padding(18.dp), contentAlignment = Alignment.Center) {
+                                    CircularProgressIndicator(color = Accent, modifier = Modifier.size(24.dp))
+                                }
+                            }
+                        } else if (ytmPlaylistsError != null && ytmPlaylists.isEmpty()) {
+                            item {
+                                Text(ytmPlaylistsError, color = InkMuted, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+                            }
+                        } else {
+                            items(ytmPlaylists, key = { it.browseId }) { pl ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { onOpenOnlinePlaylist(pl) }
+                                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    AlbumArtwork(
+                                        url = pl.thumbnailUrl,
+                                        contentDescription = pl.title,
+                                        cornerRadius = 10.dp,
+                                        maxPx = 144,
+                                        modifier = Modifier.size(48.dp),
+                                        placeholderColor = SurfaceHigh,
+                                    )
+                                    Spacer(Modifier.width(12.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(pl.title, color = Ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(pl.subtitle.ifBlank { "Playlist YouTube Music" }, color = InkMuted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                }
+                                HorizontalDivider(color = DividerColor, modifier = Modifier.padding(horizontal = 16.dp))
+                            }
+                        }
+                    } else {
+                        item {
+                            Surface(
+                                color = SurfaceBase,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text("Sinkron playlist akun", color = Ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                        Text("Masuk YouTube Music untuk melihat Lagu Disukai", color = InkMuted, fontSize = 11.sp)
+                                    }
+                                    TextButton(onClick = onRequestSignIn) {
+                                        Text("Masuk", color = AccentInk)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    item {
+                        Spacer(Modifier.height(10.dp))
+                        Text(
+                            "Playlist Lokal",
+                            color = Ink,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                        )
+                        OutlinedButton(
+                            onClick = { showCreateDialog = true },
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth(),
+                        ) {
+                            Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, contentDescription = null)
+                            Spacer(Modifier.width(6.dp))
+                            Text("Buat playlist lokal baru")
+                        }
+                    }
+
+                    if (playlists.isEmpty()) {
+                        item {
+                            Text(
+                                "Belum ada playlist lokal. Buat di atas atau ketuk ikon titik tiga pada lagu.",
+                                color = InkMuted,
+                                fontSize = 13.sp,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                            )
+                        }
+                    } else {
+                        items(playlists, key = { it.id }) { pl ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth().clickable { onOpenLocalPlaylist(pl) }.padding(start = 16.dp, end = 6.dp, top = 12.dp, bottom = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(Icons.AutoMirrored.Rounded.PlaylistPlay, contentDescription = null, tint = AccentInk, modifier = Modifier.size(30.dp))
+                                Spacer(Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(pl.name, color = Ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                                    Text("${pl.tracks.size} lagu", color = InkMuted, fontSize = 12.sp)
+                                }
+                                IconButton(onClick = { onDeletePlaylist(pl) }) {
+                                    Icon(Icons.Rounded.DeleteOutline, contentDescription = "Hapus playlist", tint = InkMuted)
+                                }
+                            }
+                            HorizontalDivider(color = DividerColor, modifier = Modifier.padding(horizontal = 16.dp))
+                        }
+                    }
+                }
+            }
+            else -> {
+                val isFavTab = mode == 1
+                val list = if (isFavTab) favorites else queue
+                if (list.isEmpty()) {
+                    Text(
+                        if (isFavTab) "Belum ada lagu favorit." else "Antrian masih kosong. Putar lagu dari Beranda atau Cari.",
+                        color = InkMuted,
+                        fontSize = 14.sp,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 24.dp),
+                    )
+                } else {
+                    LazyColumn(modifier = Modifier.fillMaxSize()) {
+                        itemsIndexed(list) { idx, t ->
+                            TrackRow(
+                                track = t,
+                                isActive = !isFavTab && idx == currentIndex,
+                                isFav = favorites.any { it.videoId == t.videoId },
+                                onClick = { if (isFavTab) onPlayFavorites(idx) else onPlayIndex(idx) },
+                                onPlayNext = { onPlayNext(t) },
+                                onAddToQueue = { onAddToQueue(t) },
+                                onAddToPlaylist = { onAddToPlaylist(t) },
+                                onToggleFav = { onToggleFav(t) },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showCreateDialog) {
+        var name by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showCreateDialog = false },
+            containerColor = SurfaceBase,
+            title = { Text("Playlist Baru", color = Ink) },
+            text = {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    singleLine = true,
+                    label = { Text("Nama playlist") },
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        if (name.isNotBlank()) onCreatePlaylist(name)
+                        showCreateDialog = false
+                    },
+                ) { Text("Buat", color = AccentInk) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showCreateDialog = false }) { Text("Batal", color = InkMuted) }
+            },
+        )
+    }
+}
+
+@Composable
+private fun AddToPlaylistDialog(
+    track: TrackItem,
+    playlists: List<LocalPlaylist>,
+    onDismiss: () -> Unit,
+    onPick: (LocalPlaylist) -> Unit,
+    onCreate: (String) -> Unit,
+) {
+    var newName by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = SurfaceBase,
+        title = { Text("Tambah ke Playlist", color = Ink) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(track.title, color = InkMuted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (playlists.isNotEmpty()) {
+                    playlists.forEach { pl ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(SurfaceHigh).clickable { onPick(pl) }.padding(12.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(pl.name, color = Ink, fontWeight = FontWeight.Medium)
+                            Text("${pl.tracks.size}", color = InkMuted, fontSize = 12.sp)
+                        }
+                    }
+                }
+                OutlinedTextField(
+                    value = newName,
+                    onValueChange = { newName = it },
+                    singleLine = true,
+                    label = { Text("Atau buat playlist baru") },
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = newName.isNotBlank(), onClick = { onCreate(newName) }) {
+                Text("Buat & Simpan", color = AccentInk)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Tutup", color = InkMuted) }
+        },
+    )
+}
+
+@Composable
+private fun LyricsScreen(
+    state: NowPlayingState,
+    lyrics: LyricsData?,
+    activeIndex: Int,
+    positionMs: Long,
+    rawPositionMs: Long,
+    durationMs: Long,
+    lyricOffsetMs: Long,
+    onShiftOffset: (Long) -> Unit,
+    onResetOffset: () -> Unit,
+    onPrev: () -> Unit,
+    onTogglePlay: () -> Unit,
+    onNext: () -> Unit,
+    onSeekTo: (Long) -> Unit,
+) {
+    var karaokeMode by remember { mutableStateOf(false) }
+    val listState = rememberLazyListState()
+    LaunchedEffect(activeIndex) {
+        if (activeIndex >= 0) {
+            listState.animateScrollToItem((activeIndex - 2).coerceAtLeast(0))
+        }
+    }
+
+    // Compute normalized progress across the active line for smooth karaoke sweep.
+    val lineProgress = remember(lyrics, activeIndex, positionMs) {
+        val lines = lyrics?.lines ?: return@remember 0f
+        if (activeIndex !in lines.indices) return@remember 0f
+        val start = lines[activeIndex].timeMs ?: return@remember 0f
+        val end = lines.getOrNull(activeIndex + 1)?.timeMs ?: (start + 4500L)
+        val span = (end - start).coerceAtLeast(500L)
+        ((positionMs - start).toFloat() / span.toFloat()).coerceIn(0f, 1f)
+    }
+
+    val bgModifier = if (karaokeMode) {
+        Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF33141C), Bg, Bg)))
+    } else {
+        Modifier.fillMaxSize().background(Bg)
+    }
+
+    Column(modifier = bgModifier.padding(horizontal = 20.dp, vertical = 14.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                Text(if (karaokeMode) "Karaoke" else "Lirik", color = Ink, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                Text(
+                    "${state.title} • ${state.artist}",
+                    color = InkMuted,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            FilterChip(
+                selected = karaokeMode,
+                onClick = {
+                    val next = !karaokeMode
+                    karaokeMode = next
+                },
+                leadingIcon = {
+                    Icon(
+                        Icons.Rounded.Lyrics,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                },
+                label = { Text(if (karaokeMode) "Aktif" else "Karaoke", fontSize = 12.sp) },
+                colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = Accent,
+                    selectedLabelColor = Bg,
+                    selectedLeadingIconColor = Bg,
+                    containerColor = SurfaceBase,
+                    labelColor = Ink,
+                    iconColor = InkMuted,
+                ),
+            )
+        }
+
+        Spacer(Modifier.height(12.dp))
+
+        Box(modifier = Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
+            if (lyrics == null || lyrics.lines.isEmpty()) {
+                Text(
+                    if (state.trackId.isBlank()) "Putar lagu dari Beranda atau Cari untuk lihat lirik."
+                    else "Lirik belum tersedia di LRCLIB untuk lagu ini.",
+                    color = InkMuted,
+                    fontSize = 15.sp,
+                    lineHeight = 22.sp,
+                )
+            } else {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize(),
+                    verticalArrangement = Arrangement.spacedBy(if (karaokeMode) 18.dp else 14.dp),
+                ) {
+                    itemsIndexed(lyrics.lines) { idx, line ->
+                        val isCurrent = idx == activeIndex
+                        val dist = kotlin.math.abs(idx - activeIndex)
+                        val textColor = when {
+                            isCurrent -> Ink
+                            lyrics.synced && dist == 1 -> InkMuted
+                            lyrics.synced -> InkMuted.copy(alpha = 0.5f)
+                            else -> Ink
+                        }
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable(enabled = line.timeMs != null) { line.timeMs?.let(onSeekTo) }
+                                .padding(vertical = 3.dp, horizontal = 2.dp),
+                        ) {
+                            Text(
+                                text = line.text,
+                                color = textColor,
+                                fontSize = if (isCurrent && karaokeMode) 26.sp else if (isCurrent) 23.sp else 17.sp,
+                                fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
+                                lineHeight = if (isCurrent && karaokeMode) 33.sp else if (isCurrent) 29.sp else 23.sp,
+                            )
+                            if (isCurrent && karaokeMode && lyrics.synced) {
+                                Spacer(Modifier.height(6.dp))
+                                LinearProgressIndicator(
+                                    progress = { lineProgress },
+                                    modifier = Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)),
+                                    color = Accent,
+                                    trackColor = SurfaceHigh,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (karaokeMode) {
+            Spacer(Modifier.height(10.dp))
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(SurfaceBase)
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Sinkron Lirik", color = InkMuted, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        TextButton(onClick = { onShiftOffset(-500L) }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) {
+                            Text("-0.5s", color = InkMuted, fontSize = 12.sp)
+                        }
+                        TextButton(onClick = onResetOffset, contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)) {
+                            Text("%.1fs".format(lyricOffsetMs / 1000f), color = AccentInk, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        }
+                        TextButton(onClick = { onShiftOffset(500L) }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) {
+                            Text("+0.5s", color = InkMuted, fontSize = 12.sp)
+                        }
+                    }
+                }
+                Slider(
+                    value = if (durationMs > 0L) (rawPositionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f,
+                    onValueChange = { frac -> onSeekTo((frac * durationMs).toLong()) },
+                    colors = SliderDefaults.colors(
+                        thumbColor = Ink,
+                        activeTrackColor = Accent,
+                        inactiveTrackColor = SurfaceHigh,
+                    ),
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(formatTime(rawPositionMs), color = InkMuted, fontSize = 11.sp)
+                    SpringIconButton(onClick = onPrev, modifier = Modifier.size(44.dp)) {
+                        Icon(Icons.Rounded.SkipPrevious, contentDescription = "Sebelumnya", tint = Ink, modifier = Modifier.size(28.dp))
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(46.dp)
+                            .clip(CircleShape)
+                            .background(Accent)
+                            .clickable(onClick = onTogglePlay),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                            contentDescription = if (state.isPlaying) "Jeda" else "Putar",
+                            tint = Bg,
+                            modifier = Modifier.size(26.dp),
+                        )
+                    }
+                    SpringIconButton(onClick = onNext, modifier = Modifier.size(44.dp)) {
+                        Icon(Icons.Rounded.SkipNext, contentDescription = "Berikutnya", tint = Ink, modifier = Modifier.size(28.dp))
+                    }
+                    Text(formatTime(durationMs), color = InkMuted, fontSize = 11.sp)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TrackRow(
+    track: TrackItem,
+    isActive: Boolean = false,
+    isFav: Boolean = false,
+    onClick: () -> Unit,
+    onPlayNext: () -> Unit,
+    onAddToQueue: () -> Unit,
+    onAddToPlaylist: () -> Unit,
+    onToggleFav: () -> Unit,
+) {
+    var menuExpanded by remember { mutableStateOf(false) }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(if (isActive) SurfaceHigh else Color.Transparent)
+            .clickable(onClick = onClick)
+            .padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        AlbumArtwork(
+            url = track.thumbnailUrl,
+            contentDescription = track.title,
+            cornerRadius = 8.dp,
+            maxPx = 192,
+            modifier = Modifier.size(48.dp),
+        )
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                track.title,
+                color = if (isActive) AccentInk else Ink,
+                fontSize = 15.sp,
+                fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                track.subtitle.ifBlank { track.artist },
+                color = InkMuted,
+                fontSize = 12.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        IconButton(onClick = onToggleFav) {
+            Icon(
+                imageVector = if (isFav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                contentDescription = if (isFav) "Hapus dari favorit" else "Simpan ke favorit",
+                tint = if (isFav) AccentInk else InkMuted,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+        Box {
+            IconButton(onClick = { menuExpanded = true }) {
+                Icon(Icons.Rounded.MoreVert, contentDescription = "Opsi lagu", tint = InkMuted, modifier = Modifier.size(20.dp))
+            }
+            DropdownMenu(
+                expanded = menuExpanded,
+                onDismissRequest = { menuExpanded = false },
+                containerColor = SurfaceBase,
+            ) {
+                DropdownMenuItem(
+                    text = { Text("Putar berikutnya", color = Ink) },
+                    onClick = { menuExpanded = false; onPlayNext() },
+                )
+                DropdownMenuItem(
+                    text = { Text("Tambah ke antrian", color = Ink) },
+                    onClick = { menuExpanded = false; onAddToQueue() },
+                )
+                DropdownMenuItem(
+                    text = { Text("Tambah ke playlist...", color = Ink) },
+                    onClick = { menuExpanded = false; onAddToPlaylist() },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MiniPlayerBar(
+    state: NowPlayingState,
+    progress: Float,
+    onOpenNowPlaying: () -> Unit,
+    onTogglePlay: () -> Unit,
+    onNext: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 10.dp, vertical = 6.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(SurfaceHigh)
+            .clickable(onClick = onOpenNowPlaying),
+    ) {
+        LinearProgressIndicator(
+            progress = { progress },
+            modifier = Modifier.fillMaxWidth().height(2.dp),
+            color = Accent,
+            trackColor = Color.Transparent,
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(start = 10.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            AlbumArtwork(url = state.artworkUrl, contentDescription = state.title, cornerRadius = 8.dp, maxPx = 160, modifier = Modifier.size(44.dp))
+            Spacer(Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(state.title, color = Ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    if (state.isBuffering) state.streamInfo.ifBlank { "Menyiapkan audio..." } else state.artist,
+                    color = InkMuted,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            SpringIconButton(onClick = onTogglePlay) {
+                Icon(
+                    imageVector = if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                    contentDescription = if (state.isPlaying) "Jeda" else "Putar",
+                    tint = Ink,
+                    modifier = Modifier.size(28.dp),
+                )
+            }
+            SpringIconButton(onClick = onNext) {
+                Icon(Icons.Rounded.SkipNext, contentDescription = "Lagu berikutnya", tint = Ink, modifier = Modifier.size(26.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun NowPlayingSheet(
+    state: NowPlayingState,
+    positionMs: Long,
+    durationMs: Long,
+    activeLyric: String,
+    isFav: Boolean,
+    profile: DataProfile,
+    onSelectProfile: (DataProfile) -> Unit,
+    onDismiss: () -> Unit,
+    onToggleFav: () -> Unit,
+    onAddToPlaylist: () -> Unit,
+    onSeek: (Long) -> Unit,
+    onPrev: () -> Unit,
+    onTogglePlay: () -> Unit,
+    onNext: () -> Unit,
+    onOpenLyrics: () -> Unit,
+    onOpenDriving: () -> Unit,
+) {
+    val bgBrush = Brush.verticalGradient(listOf(Color(0xFF33141C), Bg, Bg))
+    var draggingValue by remember { mutableStateOf<Float?>(null) }
+    val sliderPos = draggingValue ?: if (durationMs > 0L) (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(bgBrush)
+            .safeDrawingPadding()
+            .padding(horizontal = 24.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onDismiss) {
+                Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Tutup layar putar", tint = Ink, modifier = Modifier.size(30.dp))
+            }
+            Text(state.streamInfo.ifBlank { "Sedang diputar" }, color = InkMuted, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+            IconButton(onClick = onOpenDriving) {
+                Icon(Icons.Rounded.DirectionsCar, contentDescription = "Mode Perjalanan", tint = Ink)
+            }
+        }
+
+        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+            AlbumArtwork(
+                url = state.artworkUrl,
+                contentDescription = state.title,
+                cornerRadius = 18.dp,
+                maxPx = 512,
+                modifier = Modifier.fillMaxWidth(0.84f).aspectRatio(1f),
+                placeholderColor = SurfaceHigh,
+            )
+            if (activeLyric.isNotBlank()) {
+                Spacer(Modifier.height(14.dp))
+                Text(
+                    activeLyric,
+                    color = AccentInk,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.clickable(onClick = onOpenLyrics),
+                )
+            }
+        }
+
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(state.title, color = Ink, fontSize = 22.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(state.artist, color = InkMuted, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                IconButton(onClick = onAddToPlaylist) {
+                    Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, contentDescription = "Tambah ke playlist", tint = InkMuted)
+                }
+                IconButton(onClick = onToggleFav) {
+                    Icon(
+                        imageVector = if (isFav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                        contentDescription = if (isFav) "Hapus dari favorit" else "Simpan ke favorit",
+                        tint = if (isFav) AccentInk else InkMuted,
+                    )
+                }
+            }
+
+            Slider(
+                value = sliderPos,
+                onValueChange = { draggingValue = it },
+                onValueChangeFinished = {
+                    draggingValue?.let { frac -> onSeek((frac * durationMs).toLong()) }
+                    draggingValue = null
+                },
+                colors = SliderDefaults.colors(thumbColor = Ink, activeTrackColor = Accent, inactiveTrackColor = SurfaceHigh),
+            )
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(formatTime(if (draggingValue != null) (sliderPos * durationMs).toLong() else positionMs), color = InkMuted, fontSize = 12.sp)
+                Text(formatTime(durationMs), color = InkMuted, fontSize = 12.sp)
+            }
+
+            Spacer(Modifier.height(8.dp))
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+                SpringIconButton(onClick = onPrev, modifier = Modifier.size(56.dp)) {
+                    Icon(Icons.Rounded.SkipPrevious, contentDescription = "Sebelumnya", tint = Ink, modifier = Modifier.size(38.dp))
+                }
+                val interaction = remember { MutableInteractionSource() }
+                val pressed by interaction.collectIsPressedAsState()
+                val scale by animateFloatAsState(
+                    targetValue = if (pressed) 0.90f else 1f,
+                    animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                    label = "playScale",
+                )
+                Box(
+                    modifier = Modifier
+                        .size(72.dp)
+                        .scale(scale)
+                        .clip(CircleShape)
+                        .background(Accent)
+                        .clickable(interactionSource = interaction, indication = null, onClick = onTogglePlay),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (state.isBuffering) {
+                        CircularProgressIndicator(color = Bg, strokeWidth = 3.dp, modifier = Modifier.size(28.dp))
+                    } else {
+                        Icon(
+                            imageVector = if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                            contentDescription = if (state.isPlaying) "Jeda" else "Putar",
+                            tint = Bg,
+                            modifier = Modifier.size(40.dp),
+                        )
+                    }
+                }
+                SpringIconButton(onClick = onNext, modifier = Modifier.size(56.dp)) {
+                    Icon(Icons.Rounded.SkipNext, contentDescription = "Berikutnya", tint = Ink, modifier = Modifier.size(38.dp))
+                }
+            }
+
+            Spacer(Modifier.height(10.dp))
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
+                DataProfile.entries.forEach { p ->
+                    FilterChip(
+                        selected = p == profile,
+                        onClick = { onSelectProfile(p) },
+                        label = { Text("${p.label} ${p.maxKbps}", fontSize = 11.sp) },
+                        colors = FilterChipDefaults.filterChipColors(selectedContainerColor = SurfaceHigh, selectedLabelColor = Ink),
+                    )
+                }
+            }
+            TextButton(onClick = onOpenLyrics, modifier = Modifier.align(Alignment.CenterHorizontally)) {
+                Text("Buka lirik penuh", color = AccentInk)
+            }
+        }
+    }
+}
+
+@Composable
+private fun SpringIconButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier.size(48.dp),
+    content: @Composable () -> Unit,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.86f else 1f,
+        animationSpec = spring(stiffness = Spring.StiffnessMedium),
+        label = "btnScale",
+    )
+    Box(
+        modifier = modifier.scale(scale).clip(CircleShape).clickable(interactionSource = interaction, indication = null, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) { content() }
+}
+
+@Composable
+private fun DrivingScreen(
+    deviceName: String,
+    state: NowPlayingState,
+    activeLyric: String,
+    onPrev: () -> Unit,
+    onTogglePlay: () -> Unit,
+    onNext: () -> Unit,
+    onOpenBluetoothSettings: () -> Unit,
+    onExitDriving: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Brush.verticalGradient(listOf(Color(0xFF281016), Bg, Bg)))
+            .safeDrawingPadding()
+            .padding(24.dp),
+        verticalArrangement = Arrangement.SpaceBetween,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Spacer(Modifier.size(48.dp))
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("Mode Perjalanan", color = AccentInk, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                Text(deviceName, color = InkMuted, fontSize = 13.sp)
+            }
+            IconButton(onClick = onOpenBluetoothSettings, modifier = Modifier.size(48.dp)) {
+                Icon(Icons.Rounded.Bluetooth, contentDescription = "Atur Bluetooth", tint = Ink)
+            }
+        }
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            AlbumArtwork(url = state.artworkUrl, contentDescription = state.title, cornerRadius = 18.dp, maxPx = 384, modifier = Modifier.size(164.dp), placeholderColor = SurfaceHigh)
+            Spacer(Modifier.height(18.dp))
+            Text(state.title, color = Ink, fontSize = 26.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.height(4.dp))
+            Text(state.artist, color = InkMuted, fontSize = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (activeLyric.isNotBlank()) {
+                Spacer(Modifier.height(14.dp))
+                Text(activeLyric, color = AccentInk, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(16.dp), modifier = Modifier.fillMaxWidth()) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                OutlinedButton(onClick = onPrev, modifier = Modifier.weight(1f).height(82.dp), shape = RoundedCornerShape(18.dp)) {
+                    Icon(Icons.Rounded.SkipPrevious, contentDescription = "Sebelumnya", tint = Ink, modifier = Modifier.size(38.dp))
+                }
+                Button(
+                    onClick = onTogglePlay,
+                    modifier = Modifier.weight(1.3f).height(82.dp),
+                    shape = RoundedCornerShape(18.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Bg),
+                ) {
+                    Icon(
+                        imageVector = if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                        contentDescription = if (state.isPlaying) "Jeda" else "Putar",
+                        modifier = Modifier.size(44.dp),
+                    )
+                }
+                OutlinedButton(onClick = onNext, modifier = Modifier.weight(1f).height(82.dp), shape = RoundedCornerShape(18.dp)) {
+                    Icon(Icons.Rounded.SkipNext, contentDescription = "Berikutnya", tint = Ink, modifier = Modifier.size(38.dp))
+                }
+            }
+            OutlinedButton(onClick = onExitDriving, modifier = Modifier.fillMaxWidth().height(54.dp), shape = RoundedCornerShape(14.dp)) {
+                Text("Keluar Mode Perjalanan", fontSize = 15.sp, color = Ink)
+            }
+        }
+    }
+}
+
+@Composable
+private fun BluetoothSettingsDialog(
+    activity: ComponentActivity,
+    autoDriveEnabled: Boolean,
+    rules: List<BluetoothDeviceRule>,
+    onToggleAutoDrive: (Boolean) -> Unit,
+    onUpsertDevice: (address: String, name: String, autoPlay: Boolean, autoPause: Boolean) -> Unit,
+    onRemoveDeviceByAddress: (String) -> Unit,
+    onRemoveRuleAt: (Int) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var hasBtPerm by remember {
+        mutableStateOf(
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+                ContextCompat.checkSelfPermission(activity, Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED,
+        )
+    }
+    val permLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted -> hasBtPerm = granted }
+
+    val pairedDevices = remember(hasBtPerm) {
+        if (!hasBtPerm) return@remember emptyList<Pair<String, String>>()
+        runCatching {
+            val mgr = activity.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
+            val adapter = mgr?.adapter ?: return@runCatching emptyList()
+            if (!adapter.isEnabled) return@runCatching emptyList()
+            adapter.bondedDevices
+                .orEmpty()
+                .map { dev -> (dev.address.orEmpty()) to (dev.name.orEmpty().ifBlank { "Perangkat Bluetooth" }) }
+                .filter { it.first.isNotBlank() }
+                .sortedBy { it.second.lowercase() }
+        }.getOrDefault(emptyList())
+    }
+
+    val keywordRules = rules.mapIndexedNotNull { idx, r ->
+        if (r.address.isNullOrBlank() && !r.nameContains.isNullOrBlank()) idx to r else null
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = SurfaceBase,
+        title = { Text("Whitelist Bluetooth", color = Ink, fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Deteksi otomatis", color = Ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Masuk Mode Perjalanan saat BT tersambung", color = InkMuted, fontSize = 11.sp)
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Switch(
+                        checked = autoDriveEnabled,
+                        onCheckedChange = onToggleAutoDrive,
+                        colors = SwitchDefaults.colors(checkedTrackColor = Accent, checkedThumbColor = Bg),
+                    )
+                }
+                HorizontalDivider(color = DividerColor)
+
+                Text("Perangkat terpasang", color = Ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                if (!hasBtPerm) {
+                    OutlinedButton(
+                        onClick = {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                                permLauncher.launch(Manifest.permission.BLUETOOTH_CONNECT)
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                    ) {
+                        Text("Izinkan akses Bluetooth", color = AccentInk, fontSize = 13.sp)
+                    }
+                } else if (pairedDevices.isEmpty()) {
+                    Text(
+                        "Tidak ada perangkat Bluetooth terpasang atau Bluetooth sedang mati.",
+                        color = InkMuted,
+                        fontSize = 12.sp,
+                    )
+                } else {
+                    LazyColumn(modifier = Modifier.fillMaxWidth().height(180.dp)) {
+                        items(pairedDevices, key = { it.first }) { (address, name) ->
+                            val existing = rules.firstOrNull {
+                                !it.address.isNullOrBlank() && it.address.equals(address, ignoreCase = true)
+                            }
+                            val enabled = existing != null
+                            Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(name, color = Ink, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(address.takeLast(8), color = InkMuted, fontSize = 11.sp)
+                                    }
+                                    Spacer(Modifier.width(12.dp))
+                                    Switch(
+                                        checked = enabled,
+                                        onCheckedChange = { checked ->
+                                            if (checked) onUpsertDevice(address, name, true, true)
+                                            else onRemoveDeviceByAddress(address)
+                                        },
+                                        colors = SwitchDefaults.colors(checkedTrackColor = Accent, checkedThumbColor = Bg),
+                                    )
+                                }
+                                if (existing != null) {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        FilterChip(
+                                            selected = existing.autoPlayOnConnect,
+                                            onClick = {
+                                                onUpsertDevice(address, name, !existing.autoPlayOnConnect, existing.autoPauseOnDisconnect)
+                                            },
+                                            label = { Text("Auto Play", fontSize = 11.sp) },
+                                        )
+                                        FilterChip(
+                                            selected = existing.autoPauseOnDisconnect,
+                                            onClick = {
+                                                onUpsertDevice(address, name, existing.autoPlayOnConnect, !existing.autoPauseOnDisconnect)
+                                            },
+                                            label = { Text("Auto Pause", fontSize = 11.sp) },
+                                        )
+                                    }
+                                }
+                            }
+                            HorizontalDivider(color = DividerColor)
+                        }
+                    }
+                }
+
+                if (keywordRules.isNotEmpty()) {
+                    Text("Kata kunci bawaan", color = Ink, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(keywordRules, key = { it.first }) { (idx, r) ->
+                            FilterChip(
+                                selected = true,
+                                onClick = { onRemoveRuleAt(idx) },
+                                label = { Text("${r.nameContains} ×", fontSize = 11.sp) },
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Selesai", color = AccentInk)
+            }
+        },
+    )
+}
