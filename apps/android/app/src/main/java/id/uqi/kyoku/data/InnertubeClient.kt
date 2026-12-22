@@ -1,6 +1,7 @@
 package id.uqi.kyoku.data
 
 import android.content.Context
+import android.util.Log
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import org.json.JSONArray
@@ -368,12 +369,15 @@ object InnertubeClient {
         val first = executePostSpec(YtmCoreNative.playerRequestJson(videoId, visitorData, false))
         var pickedJson = YtmCoreNative.pickAudioJson(first, profile.id, onWifi)
         var playerJson = first
+        var usedClient = "VISIONOS"
 
         if (pickedJson.isBlank()) {
             val fallback = executePostSpec(YtmCoreNative.playerRequestJson(videoId, visitorData, true))
             pickedJson = YtmCoreNative.pickAudioJson(fallback, profile.id, onWifi)
             playerJson = fallback
+            usedClient = "IOS_PRODUCER"
         }
+        Log.i("YtmPlayback", "resolve vid=$videoId prof=${profile.id} wifi=$onWifi client=$usedClient vdataLen=${visitorData.length}")
         require(pickedJson.isNotBlank()) { "Tidak ada stream audio yang cocok ditemukan." }
 
         val picked = JSONObject(pickedJson)

@@ -113,6 +113,10 @@ class PlaybackService : MediaSessionService() {
             )
             .setHandleAudioBecomingNoisy(true)
             .build()
+        exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
+            .buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true)
+            .build()
 
         exoPlayer.addListener(object : Player.Listener {
             override fun onAudioSessionIdChanged(audioSessionId: Int) {
@@ -128,6 +132,15 @@ class PlaybackService : MediaSessionService() {
                         isBuffering = state == Player.STATE_BUFFERING,
                         durationMs = exoPlayer.duration.coerceAtLeast(0L),
                     )
+                }
+                if (state == Player.STATE_READY && triedHlsFallback) {
+                    DriveModeStore.updateNowPlaying {
+                        if (it.streamInfo.startsWith("Beralih ke stream HLS")) {
+                            it.copy(streamInfo = "HLS Audio")
+                        } else {
+                            it
+                        }
+                    }
                 }
                 if (state == Player.STATE_ENDED) {
                     handleTrackEnded()
@@ -147,6 +160,8 @@ class PlaybackService : MediaSessionService() {
             override fun onPlayerError(error: PlaybackException) {
                 val hlsUrl = currentHlsUrl
                 val baseItem = currentMediaItem
+                val causeMsg = error.cause?.message ?: error.cause?.javaClass?.simpleName ?: "unknown"
+                Log.w(TAG, "playerError itag=$currentItag triedHls=$triedHlsFallback code=${error.errorCodeName} cause=$causeMsg")
                 if (!triedHlsFallback && !hlsUrl.isNullOrBlank() && baseItem != null) {
                     triedHlsFallback = true
                     Log.w(TAG, "progressive failed, falling back to HLS: ${error.errorCodeName}")

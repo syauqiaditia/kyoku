@@ -83,19 +83,23 @@ pub fn build_player_request(
         headers.push(("X-Goog-Visitor-Id".into(), visitor_data.into()));
     }
 
+    let mut client_obj = json!({
+        "clientName": p.name,
+        "clientVersion": p.version,
+        "deviceMake": "Apple",
+        "deviceModel": p.model,
+        "userAgent": p.ua,
+        "osName": p.os,
+        "osVersion": p.os_version,
+        "hl": "en",
+        "gl": "US",
+    });
+    if !visitor_data.is_empty() {
+        client_obj["visitorData"] = json!(visitor_data);
+    }
     let body = json!({
         "context": {
-            "client": {
-                "clientName": p.name,
-                "clientVersion": p.version,
-                "deviceMake": "Apple",
-                "deviceModel": p.model,
-                "userAgent": p.ua,
-                "osName": p.os,
-                "osVersion": p.os_version,
-                "hl": "en",
-                "gl": "US",
-            }
+            "client": client_obj
         },
         "videoId": video_id,
         "contentCheckOk": true,
