@@ -21,6 +21,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -81,6 +82,8 @@ import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.DirectionsCar
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.GraphicEq
@@ -366,6 +369,17 @@ private fun PlayerRoot(
     val btRules by DriveModeStore.btRules.collectAsState()
     val pinnedTracks by OfflineDownloadManager.pinnedTracks.collectAsState()
     val pinnedIds = remember(pinnedTracks) { pinnedTracks.map { it.videoId }.toHashSet() }
+    var targetArtworkTint by remember { mutableStateOf(Color(0xFF33141C)) }
+    val artworkTint by animateColorAsState(
+        targetValue = targetArtworkTint,
+        animationSpec = tween(durationMillis = 550, easing = FastOutSlowInEasing),
+        label = "artworkTint",
+    )
+    var batchDownloadJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    var batchDownloading by remember { mutableStateOf(false) }
+    var batchDone by remember { mutableIntStateOf(0) }
+    var batchTotal by remember { mutableIntStateOf(0) }
+    var batchCurrentTitle by remember { mutableStateOf("") }
     val accountName by SessionStore.accountName.collectAsState()
     val accountPhotoUrl by SessionStore.accountPhotoUrl.collectAsState()
 
@@ -400,6 +414,10 @@ private fun PlayerRoot(
     var availableUpdate by remember { mutableStateOf<AppUpdateInfo?>(null) }
     var checkingUpdate by remember { mutableStateOf(false) }
     val appVersion = remember { AppUpdater.currentVersionName(activity) }
+
+    LaunchedEffect(nowPlaying.artworkUrl) {
+        targetArtworkTint = extractDominantBgColor(nowPlaying.artworkUrl)
+    }
 
     LaunchedEffect(Unit) {
         val update = withContext(Dispatchers.IO) {
@@ -466,6 +484,41 @@ private fun PlayerRoot(
             }.onFailure { err ->
                 toast(err.message ?: "Gagal menyimpan offline")
             }
+        }
+    }
+
+    fun downloadPlaylistOffline(tracks: List<TrackItem>) {
+        val pending = tracks.filterNot { OfflineDownloadManager.isPinned(it.videoId) }
+        if (pending.isEmpty()) {
+            toast("Semua lagu di playlist ini sudah tersimpan offline")
+            return
+        }
+        batchDownloadJob?.cancel()
+        batchDownloading = true
+        batchDone = 0
+        batchTotal = pending.size
+        batchCurrentTitle = pending.first().title
+        batchDownloadJob = scope.launch {
+            var okCount = 0
+            for ((idx, track) in pending.withIndex()) {
+                batchCurrentTitle = track.title
+                batchDone = idx
+                val res = withContext(Dispatchers.IO) {
+                    val audio = InnertubeClient.resolveAudio(
+                        context = activity,
+                        input = track.videoId,
+                        profile = profile,
+                        fallbackArtwork = track.thumbnailUrl,
+                    ).getOrElse { return@withContext Result.failure(it) }
+                    OfflineDownloadManager.pinTrack(activity, track, audio.url, audio.userAgent)
+                }
+                if (res.isSuccess) okCount++
+                batchDone = idx + 1
+            }
+            batchDownloading = false
+            batchCurrentTitle = ""
+            refreshCacheSize()
+            toast("$okCount/${pending.size} lagu disimpan offline")
         }
     }
 
@@ -857,6 +910,18 @@ private fun PlayerRoot(
                         onAddToQueue = ::addTrackToQueue,
                         onAddToPlaylist = { playlistPickerTrack = it },
                         onToggleOffline = ::toggleOfflineTrack,
+                        batchDownloading = batchDownloading,
+                        batchDone = batchDone,
+                        batchTotal = batchTotal,
+                        batchCurrentTitle = batchCurrentTitle,
+                        onDownloadAllOffline = { downloadPlaylistOffline(openedPlaylistTracks) },
+                        onCancelBatchDownload = {
+                            batchDownloadJob?.cancel()
+                            batchDownloading = false
+                            batchCurrentTitle = ""
+                            refreshCacheSize()
+                            toast("Unduhan playlist dibatalkan")
+                        },
                         onToggleFav = { DriveModeStore.toggleFavorite(activity, it) },
                     )
                 } else {
@@ -958,6 +1023,7 @@ private fun PlayerRoot(
                             onPrev = ::skipPrev,
                             onTogglePlay = ::togglePlayPause,
                             onNext = ::skipNext,
+                            tintBg = artworkTint,
                             onSeekTo = { ms ->
                                 positionMs = ms
                                 controller?.seekTo(ms)
@@ -992,6 +1058,7 @@ private fun PlayerRoot(
                 repeatMode = repeatMode,
                 sleepLabel = sleepLabel,
                 sleepActive = sleepActive,
+                tintBg = artworkTint,
                 eqActive = eqEnabled,
                 eqLabel = if (eqEnabled) "EQ: $eqPresetName" else "EQ",
                 onSelectProfile = { DriveModeStore.setDataProfile(activity, it) },
@@ -1525,8 +1592,17 @@ private fun PlaylistDetailScreen(
     onAddToQueue: (TrackItem) -> Unit,
     onAddToPlaylist: (TrackItem) -> Unit,
     onToggleOffline: (TrackItem) -> Unit,
+    batchDownloading: Boolean,
+    batchDone: Int,
+    batchTotal: Int,
+    batchCurrentTitle: String,
+    onDownloadAllOffline: () -> Unit,
+    onCancelBatchDownload: () -> Unit,
     onToggleFav: (TrackItem) -> Unit,
 ) {
+    val allPinned = remember(tracks, pinnedIds) {
+        tracks.isNotEmpty() && tracks.all { it.videoId in pinnedIds }
+    }
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 10.dp),
@@ -1537,6 +1613,17 @@ private fun PlaylistDetailScreen(
             }
             Text(title, color = Ink, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             if (tracks.isNotEmpty()) {
+                IconButton(
+                    onClick = onDownloadAllOffline,
+                    enabled = !batchDownloading && !allPinned,
+                    modifier = Modifier.size(48.dp),
+                ) {
+                    Icon(
+                        imageVector = if (allPinned) Icons.Rounded.DownloadDone else Icons.Rounded.Download,
+                        contentDescription = if (allPinned) "Semua lagu tersimpan offline" else "Simpan semua offline",
+                        tint = if (allPinned) AccentInk else Ink,
+                    )
+                }
                 Button(
                     onClick = { onPlay(tracks, 0) },
                     colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Bg),
@@ -1547,6 +1634,51 @@ private fun PlaylistDetailScreen(
                     Spacer(Modifier.width(4.dp))
                     Text("Putar", fontWeight = FontWeight.Bold, fontSize = 13.sp)
                 }
+            }
+        }
+        if (batchDownloading && batchTotal > 0) {
+            val pct = (batchDone.toFloat() / batchTotal.toFloat()).coerceIn(0f, 1f)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 6.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(SurfaceBase)
+                    .border(1.dp, DividerColor, RoundedCornerShape(12.dp))
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            "Menyimpan offline ($batchDone/$batchTotal)",
+                            color = Ink,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        if (batchCurrentTitle.isNotBlank()) {
+                            Text(
+                                batchCurrentTitle,
+                                color = InkMuted,
+                                fontSize = 11.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    TextButton(onClick = onCancelBatchDownload) {
+                        Text("Batal", color = AccentInk, fontSize = 12.sp)
+                    }
+                }
+                LinearProgressIndicator(
+                    progress = { pct },
+                    color = Accent,
+                    trackColor = SurfaceHigh,
+                    modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(3.dp)),
+                )
             }
         }
         when {
@@ -2216,6 +2348,7 @@ private fun LyricsScreen(
     onPrev: () -> Unit,
     onTogglePlay: () -> Unit,
     onNext: () -> Unit,
+    tintBg: Color,
     onSeekTo: (Long) -> Unit,
 ) {
     var karaokeMode by remember { mutableStateOf(false) }
@@ -2237,9 +2370,9 @@ private fun LyricsScreen(
     }
 
     val bgModifier = if (karaokeMode) {
-        Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF33141C), Bg, Bg)))
+        Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(tintBg, Bg, Bg)))
     } else {
-        Modifier.fillMaxSize().background(Bg)
+        Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(tintBg.copy(alpha = 0.45f), Bg, Bg)))
     }
 
     Column(modifier = bgModifier.padding(horizontal = 20.dp, vertical = 14.dp)) {
@@ -2561,6 +2694,7 @@ private fun NowPlayingSheet(
     repeatMode: RepeatMode,
     sleepLabel: String,
     sleepActive: Boolean,
+    tintBg: Color,
     eqActive: Boolean,
     eqLabel: String,
     onSelectProfile: (DataProfile) -> Unit,
@@ -2578,7 +2712,7 @@ private fun NowPlayingSheet(
     onOpenLyrics: () -> Unit,
     onOpenDriving: () -> Unit,
 ) {
-    val bgBrush = Brush.verticalGradient(listOf(Color(0xFF33141C), Bg, Bg))
+    val bgBrush = Brush.verticalGradient(listOf(tintBg, Bg, Bg))
     var draggingValue by remember { mutableStateOf<Float?>(null) }
     val sliderPos = draggingValue ?: if (durationMs > 0L) (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
 
