@@ -1,6 +1,8 @@
 package id.uqi.kyoku.ui
 
 import android.Manifest
+import androidx.compose.ui.platform.LocalContext
+import android.provider.Settings
 import android.net.Uri
 import android.content.Intent
 import java.util.Locale
@@ -20,6 +22,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
@@ -28,6 +33,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -38,8 +44,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -61,6 +69,8 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
@@ -141,7 +151,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
@@ -150,6 +164,8 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.Dialog
 import androidx.core.content.ContextCompat
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaController
@@ -1208,10 +1224,12 @@ private fun PlayerRoot(
                     if (!opened) toast("Tidak bisa membuka tautan update")
                     availableUpdate = null
                 },
-                onDismiss = {
+                onIgnore = {
                     AppUpdater.ignoreVersion(activity, info.version)
+                    toast("Update v${info.version} diabaikan")
                     availableUpdate = null
                 },
+                onDismiss = { availableUpdate = null },
             )
         }
 
@@ -3273,64 +3291,245 @@ private fun UpdateAvailableDialog(
     info: AppUpdateInfo,
     currentVersion: String,
     onUpdate: () -> Unit,
+    onIgnore: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = SurfaceBase,
-        icon = {
-            Icon(
-                imageVector = Icons.Rounded.SystemUpdate,
-                contentDescription = null,
-                tint = AccentInk,
-                modifier = Modifier.size(28.dp),
-            )
-        },
-        title = {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("Update Tersedia", color = Ink, fontWeight = FontWeight.Bold)
-                Text(
-                    "v${info.version} • terpasang v$currentVersion",
-                    color = AccentInk,
-                    fontSize = 12.sp,
+    val context = LocalContext.current
+    val reduceMotion = remember(context) {
+        runCatching {
+            Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+        }.getOrDefault(false)
+    }
+
+    // One-shot choreographed vinyl ring + equalizer entrance (no endless loop, respects reduced motion).
+    val progress = remember { Animatable(if (reduceMotion) 1f else 0f) }
+    val sheetShift = remember { Animatable(if (reduceMotion) 0f else 1f) }
+    LaunchedEffect(Unit) {
+        if (!reduceMotion) {
+            launch {
+                sheetShift.animateTo(
+                    targetValue = 0f,
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioLowBouncy,
+                        stiffness = Spring.StiffnessMediumLow,
+                    ),
                 )
             }
-        },
-        text = {
+            launch {
+                progress.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(durationMillis = 820, easing = FastOutSlowInEasing),
+                )
+            }
+        }
+    }
+
+    val cleanNotes = remember(info.notes) {
+        info.notes
+            .lineSequence()
+            .map { it.trim() }
+            .filter { it.isNotBlank() && !it.startsWith(">") }
+            .map { line ->
+                line
+                    .replace(Regex("^#+\\s*"), "")
+                    .replace(Regex("^[-*]\\s+"), "• ")
+                    .replace("**", "")
+                    .replace("`", "")
+            }
+            .joinToString("\n")
+            .take(700)
+    }
+
+    val sheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Bg.copy(alpha = 0.72f * (1f - sheetShift.value * 0.5f)))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onDismiss,
+                ),
+            contentAlignment = Alignment.BottomCenter,
+        ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 260.dp)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                    .graphicsLayer {
+                        translationY = sheetShift.value * 420f
+                    }
+                    .clip(sheetShape)
+                    .background(SurfaceBase)
+                    .border(width = 1.dp, color = Color(0xFF352E3C), shape = sheetShape)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {},
+                    )
+                    .navigationBarsPadding()
+                    .padding(horizontal = 22.dp, vertical = 14.dp),
             ) {
+                // Drag handle
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterHorizontally)
+                        .width(38.dp)
+                        .height(4.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(Color(0xFF4B4354)),
+                )
+
+                Spacer(Modifier.height(20.dp))
+
+                // Asymmetric editorial hero: vinyl progress disc + large version numeral
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(18.dp),
+                ) {
+                    Canvas(modifier = Modifier.size(76.dp)) {
+                        val p = progress.value
+                        val cx = size.width / 2f
+                        val cy = size.height / 2f
+                        val outerR = size.minDimension / 2f - 4.dp.toPx()
+
+                        // Vinyl body and subtle concentric grooves
+                        drawCircle(color = Bg, radius = outerR, center = Offset(cx, cy))
+                        drawCircle(
+                            color = Color(0xFF2E2836),
+                            radius = outerR * 0.80f,
+                            center = Offset(cx, cy),
+                            style = Stroke(width = 1.dp.toPx()),
+                        )
+                        drawCircle(
+                            color = Color(0xFF2E2836),
+                            radius = outerR * 0.62f,
+                            center = Offset(cx, cy),
+                            style = Stroke(width = 1.dp.toPx()),
+                        )
+
+                        // One-shot crimson sweep ring showing release arrival
+                        drawArc(
+                            color = Accent,
+                            startAngle = -90f,
+                            sweepAngle = 360f * p,
+                            useCenter = false,
+                            topLeft = Offset(cx - outerR, cy - outerR),
+                            size = Size(outerR * 2f, outerR * 2f),
+                            style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round),
+                        )
+
+                        // 5 equalizer bars settling into a balanced chord inside the disc label
+                        val targets = listOf(0.42f, 0.85f, 0.62f, 0.96f, 0.50f)
+                        val barW = 3.4.dp.toPx()
+                        val gap = 3.dp.toPx()
+                        val totalW = targets.size * barW + (targets.size - 1) * gap
+                        val startX = cx - totalW / 2f
+                        val maxH = outerR * 0.92f
+                        targets.forEachIndexed { i, target ->
+                            val delayFactor = i * 0.08f
+                            val local = ((p - delayFactor) / (1f - delayFactor)).coerceIn(0f, 1f)
+                            val h = (maxH * (0.20f + 0.80f * target * local)).coerceAtLeast(4.dp.toPx())
+                            drawRoundRect(
+                                color = if (i == 1 || i == 3) AccentInk else Ink,
+                                topLeft = Offset(startX + i * (barW + gap), cy - h / 2f),
+                                size = Size(barW, h),
+                                cornerRadius = CornerRadius(barW / 2f, barW / 2f),
+                            )
+                        }
+                    }
+
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Rilis baru tersedia",
+                            color = AccentInk,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            text = "v${info.version}",
+                            color = Ink,
+                            fontSize = 34.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            lineHeight = 36.sp,
+                        )
+                        Text(
+                            text = "Terpasang v$currentVersion",
+                            color = InkMuted,
+                            fontSize = 12.sp,
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(16.dp))
+
                 Text(
-                    "Silahkan update untuk mendapatkan pengalaman yang lebih baik.",
+                    text = "Silahkan update untuk mendapatkan pengalaman yang lebih baik.",
                     color = Ink,
                     fontSize = 14.sp,
+                    lineHeight = 20.sp,
                 )
-                if (info.notes.isNotBlank()) {
+
+                if (cleanNotes.isNotBlank()) {
+                    Spacer(Modifier.height(14.dp))
                     HorizontalDivider(color = DividerColor)
-                    Text(
-                        info.notes.take(800),
-                        color = InkMuted,
-                        fontSize = 12.sp,
-                    )
+                    Spacer(Modifier.height(12.dp))
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 190.dp)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        cleanNotes.lineSequence().forEach { line ->
+                            val isHeader = line.startsWith("Highlights", ignoreCase = true) ||
+                                line.startsWith("Footprint", ignoreCase = true)
+                            Text(
+                                text = line,
+                                color = if (isHeader) Ink else InkMuted,
+                                fontSize = if (isHeader) 12.sp else 13.sp,
+                                fontWeight = if (isHeader) FontWeight.SemiBold else FontWeight.Normal,
+                                lineHeight = 19.sp,
+                            )
+                        }
+                    }
                 }
+
+                Spacer(Modifier.height(20.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    OutlinedButton(
+                        onClick = onIgnore,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp),
+                    ) {
+                        Text("Abaikan", color = InkMuted, fontSize = 14.sp, maxLines = 1)
+                    }
+                    Button(
+                        onClick = onUpdate,
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Accent,
+                            contentColor = Bg,
+                        ),
+                        modifier = Modifier
+                            .weight(1.4f)
+                            .height(48.dp),
+                    ) {
+                        Text("Update", fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
             }
-        },
-        confirmButton = {
-            Button(
-                onClick = onUpdate,
-                colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Ink),
-            ) {
-                Text("Update", fontSize = 13.sp, maxLines = 1)
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Abaikan", color = InkMuted, fontSize = 13.sp)
-            }
-        },
-    )
+        }
+    }
 }
