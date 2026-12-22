@@ -9,6 +9,12 @@ enum class DataProfile(val id: String, val label: String, val maxKbps: Int) {
     HIGH("high", "Tinggi", 160),
 }
 
+enum class RepeatMode {
+    OFF,
+    ALL,
+    ONE,
+}
+
 data class TrackItem(
     val videoId: String,
     val title: String,
@@ -79,6 +85,8 @@ data class NowPlayingState(
     val isFromCache: Boolean = false,
     val positionMs: Long = 0L,
     val durationMs: Long = 0L,
+    val loudnessDb: Double? = null,
+    val hlsUrl: String? = null,
 )
 
 data class HomePage(

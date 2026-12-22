@@ -23,6 +23,8 @@ data class ResolvedAudio(
     val kbps: Int,
     val opus: Boolean,
     val artworkUrl: String? = null,
+    val loudnessDb: Double? = null,
+    val hlsUrl: String? = null,
 )
 
 private data class CachedAudio(
@@ -307,7 +309,8 @@ object InnertubeClient {
         require(pickedJson.isNotBlank()) { "Tidak ada stream audio yang cocok ditemukan." }
 
         val picked = JSONObject(pickedJson)
-        val details = JSONObject(playerJson).optJSONObject("videoDetails")
+        val playerObj = JSONObject(playerJson)
+        val details = playerObj.optJSONObject("videoDetails")
         val title = details?.optString("title").orEmpty().ifBlank { videoId }
         val artist = details?.optString("author").orEmpty().replace(Regex("\\s*-\\s*Topic$", RegexOption.IGNORE_CASE), "").trim().ifBlank { "YouTube Music" }
         val thumbs = details?.optJSONObject("thumbnail")?.optJSONArray("thumbnails")
@@ -317,6 +320,14 @@ object InnertubeClient {
             fallbackArtwork
         }
         val bps = picked.optLong("bitrate_bps", 0L)
+        val loudnessDb = if (picked.isNull("loudness_db")) {
+            null
+        } else {
+            picked.optDouble("loudness_db").takeIf { it.isFinite() }
+        }
+        val hlsUrl = playerObj.optJSONObject("streamingData")
+            ?.optString("hlsManifestUrl")
+            ?.ifBlank { null }
 
         val resolved = ResolvedAudio(
             videoId = videoId,
@@ -328,6 +339,8 @@ object InnertubeClient {
             kbps = (bps / 1000L).toInt(),
             opus = picked.optBoolean("opus"),
             artworkUrl = bestThumb,
+            loudnessDb = loudnessDb,
+            hlsUrl = hlsUrl,
         )
 
         if (streamCache.size >= MAX_CACHE_ENTRIES) {

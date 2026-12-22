@@ -60,7 +60,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.AccountCircle
+import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Bluetooth
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DirectionsCar
@@ -76,7 +78,10 @@ import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Repeat
+import androidx.compose.material.icons.rounded.RepeatOne
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material3.AlertDialog
@@ -152,6 +157,7 @@ import id.uqi.ytmmobile.data.LocalPlaylist
 import id.uqi.ytmmobile.data.LyricsData
 import id.uqi.ytmmobile.data.NowPlayingState
 import id.uqi.ytmmobile.data.PlaylistCard
+import id.uqi.ytmmobile.data.RepeatMode
 import id.uqi.ytmmobile.data.SearchSuggestion
 import id.uqi.ytmmobile.data.TrackItem
 import id.uqi.ytmmobile.data.YtmCoreNative
@@ -307,6 +313,11 @@ private fun PlayerRoot(
     val localPlaylists by DriveModeStore.localPlaylists.collectAsState()
     val autoDriveEnabled by DriveModeStore.autoDriveEnabled.collectAsState()
     val autoRadioEnabled by DriveModeStore.autoRadioEnabled.collectAsState()
+    val shuffleEnabled by DriveModeStore.shuffleEnabled.collectAsState()
+    val repeatMode by DriveModeStore.repeatMode.collectAsState()
+    val loudnessNormEnabled by DriveModeStore.loudnessNormEnabled.collectAsState()
+    val sleepTimerEndMs by DriveModeStore.sleepTimerEndMs.collectAsState()
+    val sleepAfterCurrentTrack by DriveModeStore.sleepAfterCurrentTrack.collectAsState()
     val btRules by DriveModeStore.btRules.collectAsState()
     val accountName by SessionStore.accountName.collectAsState()
     val accountPhotoUrl by SessionStore.accountPhotoUrl.collectAsState()
@@ -336,6 +347,21 @@ private fun PlayerRoot(
     var playlistPickerTrack by remember { mutableStateOf<TrackItem?>(null) }
     var showAccountDialog by remember { mutableStateOf(false) }
     var showBluetoothDialog by remember { mutableStateOf(false) }
+    var showSleepTimerDialog by remember { mutableStateOf(false) }
+    var sleepRemainingMs by remember { mutableLongStateOf(0L) }
+
+    LaunchedEffect(sleepTimerEndMs) {
+        if (sleepTimerEndMs <= 0L) {
+            sleepRemainingMs = 0L
+            return@LaunchedEffect
+        }
+        while (true) {
+            val left = (sleepTimerEndMs - System.currentTimeMillis()).coerceAtLeast(0L)
+            sleepRemainingMs = left
+            if (left == 0L) break
+            delay(1_000L)
+        }
+    }
 
     // YouTube Music Library playlists (synced when signed in, cached locally).
     var ytmPlaylists by remember { mutableStateOf<List<PlaylistCard>>(emptyList()) }
@@ -644,6 +670,27 @@ private fun PlayerRoot(
             onOpenBluetoothSettings = { showBluetoothDialog = true },
             onExitDriving = { DriveModeStore.setDriving(false) },
         )
+        if (showSleepTimerDialog) {
+            SleepTimerDialog(
+                sleepTimerEndMs = sleepTimerEndMs,
+                sleepRemainingMs = sleepRemainingMs,
+                sleepAfterCurrentTrack = sleepAfterCurrentTrack,
+                onSelectMinutes = { mins ->
+                    DriveModeStore.setSleepTimerMinutes(activity, mins)
+                    showSleepTimerDialog = false
+                },
+                onSelectAfterTrack = {
+                    DriveModeStore.setSleepAfterTrack(activity, true)
+                    showSleepTimerDialog = false
+                },
+                onClear = {
+                    DriveModeStore.clearSleepTimer(activity)
+                    showSleepTimerDialog = false
+                },
+                onDismiss = { showSleepTimerDialog = false },
+            )
+        }
+
         if (showBluetoothDialog) {
             BluetoothSettingsDialog(
                 activity = activity,
@@ -825,6 +872,12 @@ private fun PlayerRoot(
         ) {
             val currentTrack = queue.getOrNull(currentIndex)
             val isFav = currentTrack != null && favorites.any { it.videoId == currentTrack.videoId }
+            val sleepLabel = when {
+                sleepTimerEndMs > 0L && sleepRemainingMs > 0L -> "Timer ${formatTime(sleepRemainingMs)}"
+                sleepAfterCurrentTrack -> "Akhir lagu"
+                else -> "Timer tidur"
+            }
+            val sleepActive = sleepTimerEndMs > 0L || sleepAfterCurrentTrack
             NowPlayingSheet(
                 state = nowPlaying,
                 positionMs = positionMs,
@@ -832,7 +885,14 @@ private fun PlayerRoot(
                 activeLyric = activeLine,
                 isFav = isFav,
                 profile = profile,
+                shuffleEnabled = shuffleEnabled,
+                repeatMode = repeatMode,
+                sleepLabel = sleepLabel,
+                sleepActive = sleepActive,
                 onSelectProfile = DriveModeStore::setDataProfile,
+                onToggleShuffle = { DriveModeStore.toggleShuffle(activity) },
+                onCycleRepeat = { DriveModeStore.cycleRepeatMode(activity) },
+                onOpenSleepTimer = { showSleepTimerDialog = true },
                 onDismiss = { showNowPlaying = false },
                 onToggleFav = {
                     currentTrack?.let { DriveModeStore.toggleFavorite(activity, it) }
@@ -907,6 +967,21 @@ private fun PlayerRoot(
                                 colors = SwitchDefaults.colors(checkedTrackColor = Accent, checkedThumbColor = Bg),
                             )
                         }
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Normalisasi Volume (LUFS)", color = Ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                                Text("Seimbangkan volume lagu pelan ke target -14 LUFS", color = InkMuted, fontSize = 11.sp)
+                            }
+                            Spacer(Modifier.width(12.dp))
+                            Switch(
+                                checked = loudnessNormEnabled,
+                                onCheckedChange = { DriveModeStore.setLoudnessNormEnabled(activity, it) },
+                                colors = SwitchDefaults.colors(checkedTrackColor = Accent, checkedThumbColor = Bg),
+                            )
+                        }
                         OutlinedButton(
                             onClick = {
                                 showAccountDialog = false
@@ -936,6 +1011,27 @@ private fun PlayerRoot(
                         Text("Tutup", color = InkMuted)
                     }
                 },
+            )
+        }
+
+        if (showSleepTimerDialog) {
+            SleepTimerDialog(
+                sleepTimerEndMs = sleepTimerEndMs,
+                sleepRemainingMs = sleepRemainingMs,
+                sleepAfterCurrentTrack = sleepAfterCurrentTrack,
+                onSelectMinutes = { mins ->
+                    DriveModeStore.setSleepTimerMinutes(activity, mins)
+                    showSleepTimerDialog = false
+                },
+                onSelectAfterTrack = {
+                    DriveModeStore.setSleepAfterTrack(activity, true)
+                    showSleepTimerDialog = false
+                },
+                onClear = {
+                    DriveModeStore.clearSleepTimer(activity)
+                    showSleepTimerDialog = false
+                },
+                onDismiss = { showSleepTimerDialog = false },
             )
         }
 
@@ -2194,7 +2290,14 @@ private fun NowPlayingSheet(
     activeLyric: String,
     isFav: Boolean,
     profile: DataProfile,
+    shuffleEnabled: Boolean,
+    repeatMode: RepeatMode,
+    sleepLabel: String,
+    sleepActive: Boolean,
     onSelectProfile: (DataProfile) -> Unit,
+    onToggleShuffle: () -> Unit,
+    onCycleRepeat: () -> Unit,
+    onOpenSleepTimer: () -> Unit,
     onDismiss: () -> Unit,
     onToggleFav: () -> Unit,
     onAddToPlaylist: () -> Unit,
@@ -2283,7 +2386,15 @@ private fun NowPlayingSheet(
             }
 
             Spacer(Modifier.height(8.dp))
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                SpringIconButton(onClick = onToggleShuffle, modifier = Modifier.size(48.dp)) {
+                    Icon(
+                        imageVector = Icons.Rounded.Shuffle,
+                        contentDescription = if (shuffleEnabled) "Matikan acak" else "Aktifkan acak",
+                        tint = if (shuffleEnabled) AccentInk else InkMuted,
+                        modifier = Modifier.size(24.dp),
+                    )
+                }
                 SpringIconButton(onClick = onPrev, modifier = Modifier.size(56.dp)) {
                     Icon(Icons.Rounded.SkipPrevious, contentDescription = "Sebelumnya", tint = Ink, modifier = Modifier.size(38.dp))
                 }
@@ -2317,6 +2428,18 @@ private fun NowPlayingSheet(
                 SpringIconButton(onClick = onNext, modifier = Modifier.size(56.dp)) {
                     Icon(Icons.Rounded.SkipNext, contentDescription = "Berikutnya", tint = Ink, modifier = Modifier.size(38.dp))
                 }
+                SpringIconButton(onClick = onCycleRepeat, modifier = Modifier.size(48.dp)) {
+                    Icon(
+                        imageVector = if (repeatMode == RepeatMode.ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
+                        contentDescription = when (repeatMode) {
+                            RepeatMode.OFF -> "Ulang mati"
+                            RepeatMode.ALL -> "Ulang semua"
+                            RepeatMode.ONE -> "Ulang satu lagu"
+                        },
+                        tint = if (repeatMode != RepeatMode.OFF) AccentInk else InkMuted,
+                        modifier = Modifier.size(24.dp),
+                    )
+                }
             }
 
             Spacer(Modifier.height(10.dp))
@@ -2330,11 +2453,115 @@ private fun NowPlayingSheet(
                     )
                 }
             }
-            TextButton(onClick = onOpenLyrics, modifier = Modifier.align(Alignment.CenterHorizontally)) {
-                Text("Buka lirik penuh", color = AccentInk)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TextButton(
+                    onClick = onOpenSleepTimer,
+                    modifier = Modifier.height(48.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Bedtime,
+                        contentDescription = null,
+                        tint = if (sleepActive) AccentInk else InkMuted,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(sleepLabel, color = if (sleepActive) AccentInk else InkMuted, fontSize = 13.sp, maxLines = 1)
+                }
+                TextButton(
+                    onClick = onOpenLyrics,
+                    modifier = Modifier.height(48.dp),
+                ) {
+                    Text("Buka lirik penuh", color = AccentInk, fontSize = 13.sp, maxLines = 1)
+                }
             }
         }
     }
+}
+
+@Composable
+private fun SleepTimerDialog(
+    sleepTimerEndMs: Long,
+    sleepRemainingMs: Long,
+    sleepAfterCurrentTrack: Boolean,
+    onSelectMinutes: (Int) -> Unit,
+    onSelectAfterTrack: () -> Unit,
+    onClear: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val isOff = sleepTimerEndMs <= 0L && !sleepAfterCurrentTrack
+    val options = listOf(15, 30, 45, 60)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = SurfaceBase,
+        title = { Text("Timer Tidur", color = Ink) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                if (sleepTimerEndMs > 0L && sleepRemainingMs > 0L) {
+                    Text(
+                        "Berhenti otomatis dalam ${formatTime(sleepRemainingMs)}",
+                        color = AccentInk,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(bottom = 8.dp),
+                    )
+                } else if (sleepAfterCurrentTrack) {
+                    Text(
+                        "Berhenti setelah lagu ini selesai",
+                        color = AccentInk,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(bottom = 8.dp),
+                    )
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable(onClick = onClear)
+                        .padding(horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Mati", color = if (isOff) AccentInk else Ink, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                    if (isOff) Icon(Icons.Rounded.Check, contentDescription = null, tint = AccentInk, modifier = Modifier.size(18.dp))
+                }
+                options.forEach { mins ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { onSelectMinutes(mins) }
+                            .padding(horizontal = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("$mins menit", color = Ink, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                    }
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable(onClick = onSelectAfterTrack)
+                        .padding(horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Akhir lagu", color = if (sleepAfterCurrentTrack) AccentInk else Ink, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                    if (sleepAfterCurrentTrack) Icon(Icons.Rounded.Check, contentDescription = null, tint = AccentInk, modifier = Modifier.size(18.dp))
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Tutup", color = InkMuted)
+            }
+        },
+    )
 }
 
 @Composable

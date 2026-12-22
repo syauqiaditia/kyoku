@@ -2,6 +2,7 @@ package id.uqi.ytmmobile.playback
 
 import android.content.Context
 import android.content.Intent
+import android.media.audiofx.LoudnessEnhancer
 import android.net.Uri
 import android.util.Log
 import androidx.annotation.OptIn
@@ -11,16 +12,21 @@ import androidx.media3.common.C
 import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import id.uqi.ytmmobile.data.DataProfile
 import id.uqi.ytmmobile.data.InnertubeClient
+import id.uqi.ytmmobile.data.RepeatMode
 import id.uqi.ytmmobile.driving.DriveModeStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -28,8 +34,11 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
+import kotlin.random.Random
 
 /**
  * Persistent-cache Media3 playback service.
@@ -45,20 +54,30 @@ class PlaybackService : MediaSessionService() {
     private var prefetchJob: Job? = null
     private var radioJob: Job? = null
     private var monitorJob: Job? = null
+    private var sleepJob: Job? = null
+    private var loudnessJob: Job? = null
     private var prefetchedForIndex = -1
     private var radioRequestedForTrackId = ""
+    private var currentLoudnessDb: Double? = null
+    private var currentHlsUrl: String? = null
+    private var currentMediaItem: MediaItem? = null
+    private var triedHlsFallback = false
+    private var loudnessEnhancer: LoudnessEnhancer? = null
+    private var loudnessSessionId = C.AUDIO_SESSION_ID_UNSET
     private var mediaSession: MediaSession? = null
     private lateinit var exoPlayer: ExoPlayer
     private lateinit var httpFactory: DefaultHttpDataSource.Factory
+    private lateinit var cacheFactory: DataSource.Factory
 
     override fun onCreate() {
         super.onCreate()
+        DriveModeStore.ensureLoaded(this)
         httpFactory = DefaultHttpDataSource.Factory()
             .setAllowCrossProtocolRedirects(true)
             .setConnectTimeoutMs(6000)
             .setReadTimeoutMs(9000)
 
-        val cacheFactory = AudioCacheManager.dataSourceFactory(this, httpFactory)
+        cacheFactory = AudioCacheManager.dataSourceFactory(this, httpFactory)
 
         // Larger audio buffer in memory so short network drops never stutter playback.
         val loadControl = DefaultLoadControl.Builder()
@@ -84,6 +103,11 @@ class PlaybackService : MediaSessionService() {
             .build()
 
         exoPlayer.addListener(object : Player.Listener {
+            override fun onAudioSessionIdChanged(audioSessionId: Int) {
+                attachLoudnessEnhancer(audioSessionId)
+                applyLoudnessGain()
+            }
+
             override fun onPlaybackStateChanged(state: Int) {
                 DriveModeStore.updateNowPlaying {
                     it.copy(
@@ -92,7 +116,7 @@ class PlaybackService : MediaSessionService() {
                     )
                 }
                 if (state == Player.STATE_ENDED) {
-                    skipQueue(1)
+                    handleTrackEnded()
                 }
             }
 
@@ -105,7 +129,54 @@ class PlaybackService : MediaSessionService() {
                 }
                 if (isPlaying) startPrebufferMonitor() else monitorJob?.cancel()
             }
+
+            override fun onPlayerError(error: PlaybackException) {
+                val hlsUrl = currentHlsUrl
+                val baseItem = currentMediaItem
+                if (!triedHlsFallback && !hlsUrl.isNullOrBlank() && baseItem != null) {
+                    triedHlsFallback = true
+                    Log.w(TAG, "progressive failed, falling back to HLS: ${error.errorCodeName}")
+                    DriveModeStore.updateNowPlaying {
+                        it.copy(isBuffering = true, streamInfo = "Beralih ke stream HLS...")
+                    }
+                    val hlsItem = baseItem.buildUpon().setUri(hlsUrl).build()
+                    exoPlayer.setMediaSource(buildMediaSource(hlsItem, hlsUrl))
+                    exoPlayer.prepare()
+                    exoPlayer.play()
+                    return
+                }
+                DriveModeStore.updateNowPlaying {
+                    it.copy(
+                        isBuffering = false,
+                        isPlaying = false,
+                        streamInfo = error.message ?: "Gagal memutar stream",
+                    )
+                }
+            }
         })
+
+        attachLoudnessEnhancer(exoPlayer.audioSessionId)
+        loudnessJob = serviceScope.launch {
+            DriveModeStore.loudnessNormEnabled.collect {
+                launch(Dispatchers.Main) { applyLoudnessGain() }
+            }
+        }
+        sleepJob = serviceScope.launch {
+            DriveModeStore.sleepTimerEndMs.collectLatest { endMs ->
+                if (endMs <= 0L) return@collectLatest
+                while (isActive) {
+                    val remaining = endMs - System.currentTimeMillis()
+                    if (remaining <= 0L) {
+                        DriveModeStore.clearSleepTimer(this@PlaybackService)
+                        launch(Dispatchers.Main) {
+                            exoPlayer.pause()
+                        }
+                        break
+                    }
+                    delay(remaining.coerceAtMost(1_000L))
+                }
+            }
+        }
 
         // Wrap ExoPlayer so lock screen, notification bar, and Bluetooth always see Next/Prev.
         val sessionPlayer = object : ForwardingPlayer(exoPlayer) {
@@ -154,16 +225,91 @@ class PlaybackService : MediaSessionService() {
         return super.onStartCommand(intent, flags, startId)
     }
 
+    private fun attachLoudnessEnhancer(audioSessionId: Int) {
+        if (audioSessionId == C.AUDIO_SESSION_ID_UNSET || audioSessionId == 0) return
+        if (audioSessionId == loudnessSessionId && loudnessEnhancer != null) return
+        runCatching { loudnessEnhancer?.release() }
+        loudnessEnhancer = runCatching {
+            LoudnessEnhancer(audioSessionId).also {
+                loudnessSessionId = audioSessionId
+            }
+        }.getOrNull()
+    }
+
+    private fun applyLoudnessGain() {
+        val enhancer = loudnessEnhancer ?: return
+        val enabled = DriveModeStore.loudnessNormEnabled.value
+        val loudnessDb = currentLoudnessDb
+        runCatching {
+            if (!enabled || loudnessDb == null) {
+                enhancer.setTargetGain(0)
+                enhancer.enabled = false
+                return@runCatching
+            }
+            // ytm-core returns loudness_db relative to -14.0 LUFS (+ louder, - quieter); LoudnessEnhancer only boosts cleanly.
+            val gainMb = (-loudnessDb * 100.0).roundToInt().coerceIn(0, 1200)
+            enhancer.setTargetGain(gainMb)
+            enhancer.enabled = gainMb > 0
+        }
+    }
+
+    private fun buildMediaSource(item: MediaItem, url: String): MediaSource =
+        if (url.contains(".m3u8", ignoreCase = true)) {
+            HlsMediaSource.Factory(httpFactory).createMediaSource(item)
+        } else {
+            DefaultMediaSourceFactory(cacheFactory).createMediaSource(item)
+        }
+
+    private fun handleTrackEnded() {
+        if (DriveModeStore.sleepAfterCurrentTrack.value) {
+            DriveModeStore.clearSleepTimer(this)
+            exoPlayer.pause()
+            exoPlayer.seekTo(0L)
+            return
+        }
+        val queue = DriveModeStore.queue.value
+        val cur = DriveModeStore.currentIndex.value
+        if (queue.isEmpty()) return
+        when (DriveModeStore.repeatMode.value) {
+            RepeatMode.ONE -> {
+                exoPlayer.seekTo(0L)
+                exoPlayer.play()
+            }
+            RepeatMode.ALL -> {
+                skipQueue(1)
+            }
+            RepeatMode.OFF -> {
+                if (DriveModeStore.shuffleEnabled.value && queue.size > 1) {
+                    skipQueue(1)
+                } else if (cur + 1 in queue.indices) {
+                    playQueueIndex(cur + 1)
+                } else if (DriveModeStore.autoRadioEnabled.value) {
+                    val seed = queue.getOrNull(cur) ?: queue.last()
+                    fetchRadioAndContinue(seed.videoId, cur)
+                } else {
+                    exoPlayer.pause()
+                    exoPlayer.seekTo(0L)
+                }
+            }
+        }
+    }
+
     private fun skipQueue(delta: Int) {
         val queue = DriveModeStore.queue.value
         val cur = DriveModeStore.currentIndex.value
         Log.d(TAG, "skipQueue delta=$delta cur=$cur size=${queue.size}")
         if (queue.isEmpty()) return
+        if (delta > 0 && DriveModeStore.shuffleEnabled.value && queue.size > 1) {
+            val pick = Random.nextInt(queue.size - 1)
+            val next = if (pick >= cur) pick + 1 else pick
+            playQueueIndex(next)
+            return
+        }
         if (cur + delta in queue.indices) {
             playQueueIndex(cur + delta)
             return
         }
-        if (delta > 0 && DriveModeStore.autoRadioEnabled.value) {
+        if (delta > 0 && DriveModeStore.autoRadioEnabled.value && DriveModeStore.repeatMode.value != RepeatMode.ALL) {
             val seed = queue.getOrNull(cur) ?: queue.last()
             fetchRadioAndContinue(seed.videoId, cur)
             return
@@ -269,6 +415,10 @@ class PlaybackService : MediaSessionService() {
         resolveJob?.cancel()
         prefetchJob?.cancel()
         prefetchedForIndex = -1
+        currentLoudnessDb = null
+        currentHlsUrl = null
+        currentMediaItem = null
+        triedHlsFallback = false
 
         val alreadyCached = AudioCacheManager.cachedBytes(this, track.videoId) > 256_000L
         DriveModeStore.setCurrentIndex(index)
@@ -309,10 +459,16 @@ class PlaybackService : MediaSessionService() {
                         artworkUrl = audio.artworkUrl,
                         isFromCache = cachedNow,
                         streamInfo = info,
+                        loudnessDb = audio.loudnessDb,
+                        hlsUrl = audio.hlsUrl,
                     )
                 }
                 launch(Dispatchers.Main) {
                     if (DriveModeStore.currentIndex.value != index) return@launch
+                    currentLoudnessDb = audio.loudnessDb
+                    currentHlsUrl = audio.hlsUrl
+                    triedHlsFallback = false
+                    applyLoudnessGain()
                     if (audio.userAgent.isNotBlank()) {
                         httpFactory.setUserAgent(audio.userAgent)
                     }
@@ -331,7 +487,8 @@ class PlaybackService : MediaSessionService() {
                         .setUri(audio.url)
                         .setMediaMetadata(meta)
                         .build()
-                    exoPlayer.setMediaItem(item)
+                    currentMediaItem = item
+                    exoPlayer.setMediaSource(buildMediaSource(item, audio.url))
                     exoPlayer.prepare()
                     exoPlayer.play()
                     startPrebufferMonitor()
@@ -361,6 +518,11 @@ class PlaybackService : MediaSessionService() {
         prefetchJob?.cancel()
         radioJob?.cancel()
         monitorJob?.cancel()
+        sleepJob?.cancel()
+        loudnessJob?.cancel()
+        runCatching { loudnessEnhancer?.release() }
+        loudnessEnhancer = null
+        loudnessSessionId = C.AUDIO_SESSION_ID_UNSET
         serviceScope.cancel()
         mediaSession?.run {
             exoPlayer.release()
