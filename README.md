@@ -1,70 +1,165 @@
 <div align="center">
-  <img src="apps/android/kyoku_icon.svg" alt="Kyoku icon" width="96">
+  <img src="apps/android/kyoku_icon.svg" alt="Kyoku icon" width="104" />
   <h1>Kyoku (曲)</h1>
-  <p><strong>Lightweight, open-source mobile music client powered by a shared Rust core.</strong></p>
-  <p>Derived from <a href="https://github.com/grapedjuice/ytm-rs">grapedjuice/ytm-rs</a> (Aeri) under <strong>GPL-3.0-only</strong>.</p>
+  <p><strong>Audio-first, battery-light, open-source mobile music client powered by a shared Rust core.</strong></p>
+
   <p>
-    <a href="LICENSE">License: GPL-3.0-only</a> ·
-    <a href="#features">Features</a> ·
+    <img src="https://img.shields.io/badge/Android-8.0%2B%20(arm64--v8a)-FF3048?style=flat-square&logo=android&logoColor=white" alt="Android 8.0+ arm64-v8a" />
+    <img src="https://img.shields.io/badge/Core-Rust%20%2B%20JNI-1C1820?style=flat-square&logo=rust&logoColor=F2F0F5" alt="Rust Core + JNI" />
+    <img src="https://img.shields.io/badge/iOS-Planned-26222A?style=flat-square&logo=apple&logoColor=B2ACBA" alt="iOS Planned" />
+    <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0--only-FF5C70?style=flat-square" alt="License GPL-3.0-only" /></a>
+  </p>
+
+  <p>
+    <a href="#screenshots">Screenshots</a> ·
+    <a href="#highlights">Highlights</a> ·
+    <a href="#measured-footprint">Footprint</a> ·
     <a href="#architecture">Architecture</a> ·
-    <a href="#build-from-source">Build from source</a> ·
+    <a href="#build-from-source">Build</a> ·
     <a href="docs/MOBILE_AUDIT.md">Mobile Audit</a>
   </p>
 </div>
 
-## Overview
+---
 
-**Kyoku** brings the lightweight, audio-first philosophy of [Aeri](https://github.com/grapedjuice/ytm-rs) to mobile:
+## Screenshots
 
-- **Battery efficient:** audio-only playback, native Jetpack Compose UI (no browser engine or video decoder running while listening).
-- **Data efficient:** adaptive `Opus` / `AAC` profiles (`Hemat` 96 kbps, `Seimbang` 128 kbps, `Tinggi` 160 kbps) plus persistent 250 MiB LRU disk cache keyed by `videoId` so replays and seeks use 0 bytes of network.
-- **Small footprint:** core logic lives in `crates/ytm-core` + `crates/ytm-ffi` (`libytm_ffi.so`, 574 KB stripped `arm64-v8a`, 16 KB ELF aligned). Debug builds measure ~146 MB `TOTAL PSS` on Samsung Galaxy A15 (Android 16).
-- **Automatic Driving Mode:** detects paired Bluetooth devices from a configurable whitelist with per-device Auto Play / Auto Pause toggles and large high-contrast controls.
+Captured directly from a Samsung Galaxy A15 (`SM-A155F`, Android 16):
 
-## Features
+<table>
+  <tr>
+    <td align="center" width="25%">
+      <img src="docs/screenshots/home-feed.png" alt="Home feed with genre filters" width="100%" /><br />
+      <sub><strong>Home & Genres</strong><br />Cached shelves + pull-to-refresh</sub>
+    </td>
+    <td align="center" width="25%">
+      <img src="docs/screenshots/queue-playlists.png" alt="Queue and playlists screen" width="100%" /><br />
+      <sub><strong>Queue & Playlists</strong><br />YTM sync + local playlists + cache</sub>
+    </td>
+    <td align="center" width="25%">
+      <img src="docs/screenshots/onboarding-driving.png" alt="Bluetooth driving mode onboarding" width="100%" /><br />
+      <sub><strong>Auto Driving Mode</strong><br />Bluetooth radar & whitelist</sub>
+    </td>
+    <td align="center" width="25%">
+      <img src="docs/screenshots/onboarding-start.png" alt="Sign in or Guest onboarding" width="100%" /><br />
+      <sub><strong>Account or Guest</strong><br />Keystore-encrypted YTM login</sub>
+    </td>
+  </tr>
+</table>
 
-| Area | Status | Notes |
-| --- | --- | --- |
-| Audio-only streaming (`Opus`/`AAC`) | Ready | `VISIONOS` with `IOS_PRODUCER` fallback via InnerTube |
-| Disk cache & smart pre-buffer | Ready | `Media3 SimpleCache` (250 MiB LRU), pre-buffers next track at `<= 25s` or `>= 75%` (skipped on cellular `Hemat`) |
-| Home feed & genres | Ready | `FEmusic_home` + `FEmusic_explore`, genre chips, disk `FeedCache`, infinite scroll pagination, pull-to-refresh |
-| Search & live autocomplete | Ready | `music/get_search_suggestions` (220 ms debounce, history + up to 10 predictions) |
-| Splash, Onboarding & Auth | Ready | 3-page animated onboarding, Google/YouTube Music `WebView` login encrypted with `Android Keystore` (`AES-256-GCM`), plus Guest mode |
-| Liked Songs & account playlists | Ready | `VLLM` Liked Songs and `FEmusic_liked_playlists` sync when signed in, plus local playlists |
-| Queue & Up Next Radio | Ready | Play Next, Add to Queue, Add to Playlist, and `/next` (`RDAMVM`) auto-continue toggle |
-| Synced lyrics & Karaoke view | Ready | `LRCLIB` synced LRC, progress sweep bar, offset `-0.5s / 0.0s / +0.5s`, scrub slider (clean original audio; AI vocal separation not included) |
-| Bluetooth Driving Mode & Whitelist | Ready | Paired device (`bondedDevices`) whitelist, Auto Play / Auto Pause, lock screen & notification bar controls |
-| iOS app (`SwiftUI` + `AVAudioSession`) | Planned | Shared Rust core (`crates/ytm-core`, `crates/ytm-ffi`) already targets `aarch64-apple-ios` |
+---
+
+## Highlights
+
+Built on the lightweight philosophy of **[Aeri (`grapedjuice/ytm-rs`)](https://github.com/grapedjuice/ytm-rs)**, reimagined natively for phones:
+
+- **Audio-only streaming:** skips video decoders and embedded browser players so CPU and battery stay cool while the screen is off.
+- **Zero wasted mobile data:** adaptive `Opus` / `AAC` stream selection plus a **250 MiB LRU disk cache** (`Media3 SimpleCache`) keyed by `videoId` so replays and seeks hit disk (`0 B` network).
+- **Smooth transitions:** pre-buffers the next track at `<= 25s` remaining or `>= 75%` progress (automatically skipped on cellular `Hemat`).
+- **Automatic Driving Mode:** watches paired Bluetooth devices (`bondedDevices`) against a configurable whitelist, switches to large high-contrast controls, and supports per-device Auto Play / Auto Pause.
+- **Synced lyrics & Karaoke view:** fetches LRC lyrics from `LRCLIB` with progress sweep bar, `-0.5s / 0.0s / +0.5s` sync offset, and clean original audio.
+- **Your algorithm, your choice:** sign in via official Google/YouTube Music `WebView` (cookie encrypted locally with `Android Keystore` `AES-256-GCM`) to sync personalized Home, **Liked Songs** (`VLLM`), and playlists, or stay in **Guest** mode.
+
+### Audio Data Profiles
+
+| Profile | Target Bitrate | Pre-buffer on Cellular | Best For |
+| --- | --- | --- | --- |
+| **Hemat** (`Saver`) | up to `96 kbps` Opus/AAC | Disabled | Tight mobile data plans |
+| **Seimbang** (`Balanced`) | up to `128 kbps` (upgrades on Wi-Fi) | `1.5 MB` cap | Daily commuting |
+| **Tinggi** (`High`) | up to `160 kbps` Opus/AAC | Full track | Wi-Fi / wired & car audio |
+
+---
+
+## Measured Footprint
+
+Real measurements on this repo (no estimates):
+
+| Metric | Measured Value |
+| --- | --- |
+| Rust native library (`libytm_ffi.so`, `arm64-v8a` stripped) | **`574 KB`** (16 KB ELF aligned) |
+| Android Debug APK (`app-debug.apk`) | **`20 MB`** |
+| Android Release APK (`app-release-unsigned.apk`, no R8 yet) | **`14 MB`** |
+| Device RAM (`TOTAL PSS`, debug build, `SM-A155F` Android 16) | **`~146 MB`** |
+| Audio disk cache limit (`SimpleCache`, LRU) | **`250 MiB`** (user-clearable) |
+| Core Rust unit tests (`ytm-core` + `ytm-ffi`) | **`21 passed, 0 failed`** |
+
+---
 
 ## Architecture
+
+```mermaid
+flowchart TD
+  subgraph Core["Shared Rust Core"]
+    YTM["ytm-core<br/>DataProfile · LRU · InnerTube<br/>WEB_REMIX · LRCLIB · BT Rules"]
+    FFI["ytm-ffi<br/>C-ABI JSON · Android JNI"]
+    YTM --> FFI
+  end
+
+  subgraph Android["apps/android (Kotlin + Compose + Media3)"]
+    UI["Compose UI<br/>Home · Search · Queue · Lyrics · Driving"]
+    Play["PlaybackService<br/>ExoPlayer · SimpleCache 250 MiB · MediaSession"]
+    BT["BluetoothDriveReceiver<br/>Whitelist · Auto Play/Pause"]
+    Auth["SessionStore<br/>Android Keystore AES-256-GCM"]
+  end
+
+  subgraph iOS["apps/ios (Planned)"]
+    Swift["SwiftUI · AVAudioSession"]
+  end
+
+  FFI --> UI
+  FFI --> Play
+  FFI --> BT
+  UI --> Auth
+  FFI -. "aarch64-apple-ios" .-> Swift
+```
 
 ```text
 kyoku/
 ├── crates/
-│   ├── ytm-core/     # Pure Rust: DataProfile, LRU policy, InnerTube, WEB_REMIX feeds/search/library/radio, LRCLIB lyrics, Bluetooth rules
-│   └── ytm-ffi/      # C-ABI JSON bridge + Android JNI (libytm_ffi.so)
+│   ├── ytm-core/     # Pure Rust API builders, parsers, stream selector, LRU & Bluetooth logic
+│   └── ytm-ffi/      # C-ABI & Android JNI bridge (libytm_ffi.so)
 ├── apps/
-│   └── android/      # Kotlin + Jetpack Compose + Media3 (ExoPlayer, MediaSessionService, SimpleCache)
+│   └── android/      # Kotlin + Jetpack Compose + Media3 app (see apps/android/README.md)
 ├── docs/
-│   └── MOBILE_AUDIT.md
+│   ├── MOBILE_AUDIT.md
+│   └── screenshots/
 └── src/              # Upstream grapedjuice/ytm-rs (Aeri) desktop source
 ```
 
-See [apps/android/README.md](apps/android/README.md) for Android module details.
+---
+
+## Feature Matrix
+
+| Feature | Status | Details |
+| --- | --- | --- |
+| Audio-only playback (`Opus` / `AAC`) | Ready | `VISIONOS` with `IOS_PRODUCER` fallback |
+| Persistent disk cache & smart pre-buffer | Ready | `SimpleCache` (250 MiB LRU), keyed by `videoId` |
+| Personalized Home, genres, pagination | Ready | `FEmusic_home` + `FEmusic_explore` + disk `FeedCache` + pull-to-refresh |
+| Live search autocomplete | Ready | `music/get_search_suggestions` (220 ms debounce, history + up to 10 items) |
+| Splash, animated Onboarding & Guest mode | Ready | 3-page `Compose Canvas` animations + `Android Keystore` login |
+| Liked Songs & YouTube Music playlists | Ready | `VLLM` + `FEmusic_liked_playlists` sync + local playlists |
+| Queue actions & Up Next Radio | Ready | Play Next, Add to Queue, Add to Playlist, `/next` (`RDAMVM`) radio |
+| Synced lyrics & Karaoke view | Ready | `LRCLIB` sweep bar, offset `-0.5s / 0.0s / +0.5s`, scrub slider |
+| Bluetooth Driving Mode & whitelist | Ready | `bondedDevices` picker, Auto Play / Auto Pause, lock screen & notif controls |
+| Signed R8 release build | Planned | Unsigned release builds cleanly (`14 MB`); minify + keystore signing next |
+| AI vocal separation (Karaoke) | Not included | Mid-Side DSP was tested and removed due to muffled audio quality |
+| iOS app (`SwiftUI` + `AVAudioSession`) | Planned | Shared Rust core already cross-compiles for `aarch64-apple-ios` |
+
+---
 
 ## Build from source
 
 ### Prerequisites
-- Rust toolchain with `aarch64-linux-android` target (`rustup target add aarch64-linux-android`)
+- Rust toolchain + Android target: `rustup target add aarch64-linux-android`
 - Android SDK + NDK 27+
 - JDK 21 (e.g. bundled with Android Studio)
 
-### 1. Test Rust core
+### 1. Run Rust unit tests
 ```sh
 cargo test -p ytm-core -p ytm-ffi
 ```
 
-### 2. Build Android native library (`arm64-v8a`, 16 KB ELF aligned)
+### 2. Compile Android native library (`arm64-v8a`, 16 KB ELF aligned)
 ```sh
 NDK="$ANDROID_HOME/ndk/27.0.12077973"
 BIN="$NDK/toolchains/llvm/prebuilt/darwin-x86_64/bin"
@@ -81,16 +176,21 @@ cargo build -p ytm-ffi --release --target aarch64-linux-android
   -o apps/android/app/src/main/jniLibs/arm64-v8a/libytm_ffi.so
 ```
 
-### 3. Build Android debug APK
+### 3. Build APK
 ```sh
 cd apps/android
+
+# Debug APK (installable, ~20 MB)
 ./gradlew assembleDebug
+
+# Release APK (unsigned, unminified, ~14 MB)
+./gradlew assembleRelease
 ```
 
-Output: `apps/android/app/build/outputs/apk/debug/app-debug.apk`.
+---
 
 ## License & Attribution
 
-Kyoku is free and open-source software licensed under **[GPL-3.0-only](LICENSE)**.
+Kyoku is open-source software licensed under **[GPL-3.0-only](LICENSE)**.
 
-This repository is derived from **[grapedjuice/ytm-rs](https://github.com/grapedjuice/ytm-rs) (Aeri)**, commit `6e67f0a`. Upstream desktop source files remain under `src/`. All modifications and mobile additions (`crates/`, `apps/android/`, `docs/MOBILE_AUDIT.md`) are distributed under the same `GPL-3.0-only` license.
+This project is derived from **[grapedjuice/ytm-rs](https://github.com/grapedjuice/ytm-rs) (Aeri)** at commit `6e67f0a`. Upstream desktop source files remain under `src/`. All mobile additions and modifications (`crates/`, `apps/android/`, `docs/MOBILE_AUDIT.md`, `docs/screenshots/`) are published under the same `GPL-3.0-only` license.
