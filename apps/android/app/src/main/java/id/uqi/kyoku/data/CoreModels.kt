@@ -103,3 +103,54 @@ data class SearchSuggestion(
     val query: String,
     val isHistory: Boolean,
 )
+
+data class EqBandInfo(
+    val index: Int,
+    val centerFreqHz: Int,
+    val minMb: Int,
+    val maxMb: Int,
+)
+
+data class EqProfile(
+    val name: String,
+    val bandsMb: List<Int>,
+    val builtIn: Boolean = false,
+)
+
+data class EqCapabilities(
+    val supported: Boolean = false,
+    val checked: Boolean = false,
+    val bands: List<EqBandInfo> = defaultEqBands,
+)
+
+val defaultEqBands: List<EqBandInfo> = listOf(
+    EqBandInfo(index = 0, centerFreqHz = 60, minMb = -1500, maxMb = 1500),
+    EqBandInfo(index = 1, centerFreqHz = 230, minMb = -1500, maxMb = 1500),
+    EqBandInfo(index = 2, centerFreqHz = 910, minMb = -1500, maxMb = 1500),
+    EqBandInfo(index = 3, centerFreqHz = 3600, minMb = -1500, maxMb = 1500),
+    EqBandInfo(index = 4, centerFreqHz = 14000, minMb = -1500, maxMb = 1500),
+)
+
+val builtInEqProfiles: List<EqProfile> = listOf(
+    EqProfile("Flat", listOf(0, 0, 0, 0, 0), builtIn = true),
+    EqProfile("Bass Boost", listOf(600, 400, 0, 100, 200), builtIn = true),
+    EqProfile("Vocal", listOf(-200, 100, 400, 400, 100), builtIn = true),
+    EqProfile("Rock", listOf(500, 300, -100, 300, 500), builtIn = true),
+    EqProfile("Pop", listOf(-100, 200, 400, 200, -100), builtIn = true),
+    EqProfile("Acoustic", listOf(300, 200, 100, 300, 400), builtIn = true),
+    EqProfile("Electronic", listOf(500, 300, 0, 200, 500), builtIn = true),
+)
+
+/** Maps a profile's band values onto the device's band count, clamped to hardware range. */
+fun scaleEqBands(source: List<Int>, targetBands: List<EqBandInfo>): List<Int> {
+    if (targetBands.isEmpty()) return emptyList()
+    if (source.isEmpty()) return targetBands.map { 0 }
+    return targetBands.mapIndexed { i, band ->
+        val pos = if (targetBands.size == 1) 0.0 else i.toDouble() * (source.size - 1) / (targetBands.size - 1)
+        val lo = pos.toInt().coerceIn(0, source.lastIndex)
+        val hi = (lo + 1).coerceIn(0, source.lastIndex)
+        val frac = pos - lo
+        val value = (source[lo] + (source[hi] - source[lo]) * frac).toInt()
+        value.coerceIn(band.minMb, band.maxMb)
+    }
+}

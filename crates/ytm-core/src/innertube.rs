@@ -83,19 +83,23 @@ pub fn build_player_request(
         headers.push(("X-Goog-Visitor-Id".into(), visitor_data.into()));
     }
 
+    let mut client_obj = json!({
+        "clientName": p.name,
+        "clientVersion": p.version,
+        "deviceMake": "Apple",
+        "deviceModel": p.model,
+        "userAgent": p.ua,
+        "osName": p.os,
+        "osVersion": p.os_version,
+        "hl": "en",
+        "gl": "US",
+    });
+    if !visitor_data.is_empty() {
+        client_obj["visitorData"] = json!(visitor_data);
+    }
     let body = json!({
         "context": {
-            "client": {
-                "clientName": p.name,
-                "clientVersion": p.version,
-                "deviceMake": "Apple",
-                "deviceModel": p.model,
-                "userAgent": p.ua,
-                "osName": p.os,
-                "osVersion": p.os_version,
-                "hl": "en",
-                "gl": "US",
-            }
+            "client": client_obj
         },
         "videoId": video_id,
         "contentCheckOk": true,
@@ -186,10 +190,12 @@ pub fn pick_audio_for_profile(
         .map(Vec::as_slice)
         .unwrap_or_default();
 
+    // Keep all 3 profiles distinct on both Wi-Fi and cellular:
+    // Saver -> Opus 250 (~67-81 kbps), Balanced -> AAC 140 (~129 kbps), High -> Opus 251 (~134-160 kbps).
     let order: &[u64] = match (profile, on_wifi) {
-        (DataProfile::Saver, _) => &[250, 249, 139, 251, 140],
-        (DataProfile::Balanced, false) => &[250, 140, 251, 139],
-        (DataProfile::Balanced, true) | (DataProfile::High, _) => &[251, 140, 250, 139],
+        (DataProfile::Saver, _) => &[250, 249, 139, 140, 251],
+        (DataProfile::Balanced, _) => &[140, 250, 251, 249, 139],
+        (DataProfile::High, _) => &[251, 140, 250, 249, 139],
     };
 
     let ua = client.profile().ua;
@@ -368,15 +374,18 @@ mod tests {
     }
 
     #[test]
-    fn high_and_wifi_balanced_pick_high_opus_skipping_dub() {
+    fn profiles_pick_distinct_streams_skipping_dub() {
         let resp = sample_player_response();
-        let s1 = pick_audio_for_profile(&resp, DataProfile::Balanced, true, PlayerClient::VisionOs)
+        let saver = pick_audio_for_profile(&resp, DataProfile::Saver, true, PlayerClient::VisionOs)
             .unwrap();
-        let s2 = pick_audio_for_profile(&resp, DataProfile::High, false, PlayerClient::VisionOs)
+        let balanced = pick_audio_for_profile(&resp, DataProfile::Balanced, true, PlayerClient::VisionOs)
             .unwrap();
-        assert_eq!(s1.itag, 251);
-        assert_eq!(s1.url, "https://example.com/orig-251.webm");
-        assert_eq!(s2.itag, 251);
+        let high = pick_audio_for_profile(&resp, DataProfile::High, false, PlayerClient::VisionOs)
+            .unwrap();
+        assert_eq!(saver.itag, 250);
+        assert_eq!(balanced.itag, 140);
+        assert_eq!(high.itag, 251);
+        assert_eq!(high.url, "https://example.com/orig-251.webm");
     }
 
     #[test]

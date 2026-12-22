@@ -2,6 +2,7 @@ package id.uqi.kyoku.playback
 
 import android.content.Context
 import android.content.Intent
+import android.media.audiofx.Equalizer
 import android.media.audiofx.LoudnessEnhancer
 import android.net.Uri
 import android.util.Log
@@ -25,6 +26,9 @@ import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import id.uqi.kyoku.data.DataProfile
+import id.uqi.kyoku.data.EqBandInfo
+import id.uqi.kyoku.data.EqCapabilities
+import id.uqi.kyoku.data.scaleEqBands
 import id.uqi.kyoku.data.InnertubeClient
 import id.uqi.kyoku.data.LyricsCache
 import id.uqi.kyoku.data.RepeatMode
@@ -36,6 +40,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -57,6 +62,9 @@ class PlaybackService : MediaSessionService() {
     private var monitorJob: Job? = null
     private var sleepJob: Job? = null
     private var loudnessJob: Job? = null
+    private var eqJob: Job? = null
+    private var profileJob: Job? = null
+    private var currentItag = -1
     private var prefetchedForIndex = -1
     private var radioRequestedForTrackId = ""
     private var currentLoudnessDb: Double? = null
@@ -65,6 +73,8 @@ class PlaybackService : MediaSessionService() {
     private var triedHlsFallback = false
     private var loudnessEnhancer: LoudnessEnhancer? = null
     private var loudnessSessionId = C.AUDIO_SESSION_ID_UNSET
+    private var equalizer: Equalizer? = null
+    private var eqSessionId = C.AUDIO_SESSION_ID_UNSET
     private var mediaSession: MediaSession? = null
     private lateinit var exoPlayer: ExoPlayer
     private lateinit var httpFactory: DefaultHttpDataSource.Factory
@@ -103,11 +113,17 @@ class PlaybackService : MediaSessionService() {
             )
             .setHandleAudioBecomingNoisy(true)
             .build()
+        exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
+            .buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true)
+            .build()
 
         exoPlayer.addListener(object : Player.Listener {
             override fun onAudioSessionIdChanged(audioSessionId: Int) {
                 attachLoudnessEnhancer(audioSessionId)
                 applyLoudnessGain()
+                attachEqualizer(audioSessionId)
+                applyEqualizerState()
             }
 
             override fun onPlaybackStateChanged(state: Int) {
@@ -116,6 +132,15 @@ class PlaybackService : MediaSessionService() {
                         isBuffering = state == Player.STATE_BUFFERING,
                         durationMs = exoPlayer.duration.coerceAtLeast(0L),
                     )
+                }
+                if (state == Player.STATE_READY && triedHlsFallback) {
+                    DriveModeStore.updateNowPlaying {
+                        if (it.streamInfo.startsWith("Beralih ke stream HLS")) {
+                            it.copy(streamInfo = "HLS Audio")
+                        } else {
+                            it
+                        }
+                    }
                 }
                 if (state == Player.STATE_ENDED) {
                     handleTrackEnded()
@@ -135,6 +160,8 @@ class PlaybackService : MediaSessionService() {
             override fun onPlayerError(error: PlaybackException) {
                 val hlsUrl = currentHlsUrl
                 val baseItem = currentMediaItem
+                val causeMsg = error.cause?.message ?: error.cause?.javaClass?.simpleName ?: "unknown"
+                Log.w(TAG, "playerError itag=$currentItag triedHls=$triedHlsFallback code=${error.errorCodeName} cause=$causeMsg")
                 if (!triedHlsFallback && !hlsUrl.isNullOrBlank() && baseItem != null) {
                     triedHlsFallback = true
                     Log.w(TAG, "progressive failed, falling back to HLS: ${error.errorCodeName}")
@@ -158,9 +185,80 @@ class PlaybackService : MediaSessionService() {
         })
 
         attachLoudnessEnhancer(exoPlayer.audioSessionId)
+        attachEqualizer(exoPlayer.audioSessionId)
         loudnessJob = serviceScope.launch {
             DriveModeStore.loudnessNormEnabled.collect {
                 launch(Dispatchers.Main) { applyLoudnessGain() }
+            }
+        }
+        eqJob = serviceScope.launch {
+            combine(DriveModeStore.eqEnabled, DriveModeStore.eqBandsMb) { enabled, bands ->
+                enabled to bands
+            }.collect {
+                launch(Dispatchers.Main) { applyEqualizerState() }
+            }
+        }
+        var lastProfile = DriveModeStore.dataProfile.value
+        profileJob = serviceScope.launch {
+            DriveModeStore.dataProfile.collect { nextProfile ->
+                if (nextProfile == lastProfile) return@collect
+                lastProfile = nextProfile
+                val curIdx = DriveModeStore.currentIndex.value
+                val track = DriveModeStore.queue.value.getOrNull(curIdx) ?: return@collect
+                if (OfflineDownloadManager.isPinned(track.videoId)) return@collect
+                val resolved = InnertubeClient.resolveAudio(
+                    context = this@PlaybackService,
+                    input = track.videoId,
+                    profile = nextProfile,
+                    fallbackArtwork = track.thumbnailUrl,
+                ).getOrNull() ?: return@collect
+                val codec = if (resolved.opus) "Opus" else "AAC"
+                if (resolved.itag == currentItag) {
+                    DriveModeStore.updateNowPlaying {
+                        if (it.trackId == resolved.videoId) it.copy(streamInfo = "$codec ${resolved.kbps} kbps") else it
+                    }
+                    return@collect
+                }
+                launch(Dispatchers.Main) {
+                    if (DriveModeStore.currentIndex.value != curIdx) return@launch
+                    val resumePos = exoPlayer.currentPosition.coerceAtLeast(0L)
+                    val wasPlaying = exoPlayer.isPlaying
+                    currentItag = resolved.itag
+                    currentLoudnessDb = resolved.loudnessDb
+                    currentHlsUrl = resolved.hlsUrl
+                    triedHlsFallback = false
+                    applyLoudnessGain()
+                    if (resolved.userAgent.isNotBlank()) {
+                        httpFactory.setUserAgent(resolved.userAgent)
+                    }
+                    val meta = MediaMetadata.Builder()
+                        .setTitle(resolved.title)
+                        .setArtist(track.artist.ifBlank { resolved.artist })
+                        .apply {
+                            if (!resolved.artworkUrl.isNullOrBlank()) {
+                                setArtworkUri(Uri.parse(resolved.artworkUrl))
+                            }
+                        }
+                        .build()
+                    val item = MediaItem.Builder()
+                        .setMediaId(resolved.videoId)
+                        .setCustomCacheKey("${resolved.videoId}_${resolved.itag}")
+                        .setUri(resolved.url)
+                        .setMediaMetadata(meta)
+                        .build()
+                    currentMediaItem = item
+                    DriveModeStore.updateNowPlaying {
+                        it.copy(
+                            streamInfo = "$codec ${resolved.kbps} kbps",
+                            loudnessDb = resolved.loudnessDb,
+                            hlsUrl = resolved.hlsUrl,
+                        )
+                    }
+                    exoPlayer.setMediaSource(buildMediaSource(item, resolved.url))
+                    exoPlayer.prepare()
+                    exoPlayer.seekTo(resumePos)
+                    exoPlayer.playWhenReady = wasPlaying
+                }
             }
         }
         sleepJob = serviceScope.launch {
@@ -236,6 +334,58 @@ class PlaybackService : MediaSessionService() {
                 loudnessSessionId = audioSessionId
             }
         }.getOrNull()
+    }
+
+    private fun attachEqualizer(audioSessionId: Int) {
+        if (audioSessionId == C.AUDIO_SESSION_ID_UNSET || audioSessionId == 0) return
+        if (audioSessionId == eqSessionId && equalizer != null) return
+        runCatching { equalizer?.release() }
+        equalizer = runCatching {
+            Equalizer(0, audioSessionId).also { eq ->
+                eqSessionId = audioSessionId
+                val range = eq.bandLevelRange
+                val minMb = range.getOrNull(0)?.toInt() ?: -1500
+                val maxMb = range.getOrNull(1)?.toInt() ?: 1500
+                val count = eq.numberOfBands.toInt()
+                val bands = buildList(count) {
+                    for (i in 0 until count) {
+                        val b = i.toShort()
+                        add(
+                            EqBandInfo(
+                                index = i,
+                                centerFreqHz = (eq.getCenterFreq(b) / 1000).coerceAtLeast(20),
+                                minMb = minMb,
+                                maxMb = maxMb,
+                            ),
+                        )
+                    }
+                }
+                DriveModeStore.setEqCapabilities(
+                    EqCapabilities(supported = bands.isNotEmpty(), checked = true, bands = bands),
+                )
+            }
+        }.onFailure { err ->
+            Log.w(TAG, "Equalizer unavailable: ${err.message}")
+            DriveModeStore.setEqCapabilities(
+                EqCapabilities(supported = false, checked = true),
+            )
+        }.getOrNull()
+    }
+
+    private fun applyEqualizerState() {
+        val eq = equalizer ?: return
+        val enabled = DriveModeStore.eqEnabled.value
+        val caps = DriveModeStore.eqCapabilities.value.bands
+        if (caps.isEmpty()) return
+        val levels = scaleEqBands(DriveModeStore.eqBandsMb.value, caps)
+        runCatching {
+            eq.enabled = enabled
+            if (enabled) {
+                levels.forEachIndexed { idx, mb ->
+                    eq.setBandLevel(idx.toShort(), mb.toShort())
+                }
+            }
+        }
     }
 
     private fun applyLoudnessGain() {
@@ -417,6 +567,7 @@ class PlaybackService : MediaSessionService() {
         resolveJob?.cancel()
         prefetchJob?.cancel()
         prefetchedForIndex = -1
+        currentItag = -1
         currentLoudnessDb = null
         currentHlsUrl = null
         currentMediaItem = null
@@ -477,6 +628,7 @@ class PlaybackService : MediaSessionService() {
                 }
                 launch(Dispatchers.Main) {
                     if (DriveModeStore.currentIndex.value != index) return@launch
+                    currentItag = audio.itag
                     currentLoudnessDb = audio.loudnessDb
                     currentHlsUrl = audio.hlsUrl
                     triedHlsFallback = false
@@ -495,7 +647,7 @@ class PlaybackService : MediaSessionService() {
                         .build()
                     val item = MediaItem.Builder()
                         .setMediaId(audio.videoId)
-                        .setCustomCacheKey(audio.videoId)
+                        .setCustomCacheKey(if (isPinnedNow) audio.videoId else "${audio.videoId}_${audio.itag}")
                         .setUri(audio.url)
                         .setMediaMetadata(meta)
                         .build()
@@ -584,9 +736,14 @@ class PlaybackService : MediaSessionService() {
         monitorJob?.cancel()
         sleepJob?.cancel()
         loudnessJob?.cancel()
+        eqJob?.cancel()
+        profileJob?.cancel()
         runCatching { loudnessEnhancer?.release() }
         loudnessEnhancer = null
         loudnessSessionId = C.AUDIO_SESSION_ID_UNSET
+        runCatching { equalizer?.release() }
+        equalizer = null
+        eqSessionId = C.AUDIO_SESSION_ID_UNSET
         serviceScope.cancel()
         mediaSession?.run {
             exoPlayer.release()
