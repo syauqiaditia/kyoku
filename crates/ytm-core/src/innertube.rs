@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use crate::DataProfile;
 
 pub const VISIONOS_UA: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15";
-pub const IOS_PRODUCER_UA: &str = "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)";
+pub const IOS_PRODUCER_UA: &str = "com.google.ios.youtubeproducer/0.147.945 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)";
 pub const PLAYER_ENDPOINT: &str = "https://youtubei.googleapis.com/youtubei/v1/player?prettyPrint=false";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -39,11 +39,10 @@ const VISIONOS: ClientProfile = ClientProfile {
     os_version: "26.5.23O471",
 };
 
-// Uses YouTube IOS (20.10.4) so tracks blocked on VISIONOS still return Opus 249/250/251 + AAC 139/140.
 const IOS_PRODUCER: ClientProfile = ClientProfile {
-    name: "IOS",
-    id: "5",
-    version: "20.10.4",
+    name: "IOS_PRODUCER",
+    id: "92",
+    version: "0.147.945",
     ua: IOS_PRODUCER_UA,
     model: "iPhone16,2",
     os: "iPhone",

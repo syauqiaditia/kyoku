@@ -35,6 +35,42 @@ private data class CachedAudio(
 
 object InnertubeClient {
     private const val STREAM_TTL_MS = 15L * 60L * 1000L
+    private const val VISITOR_TTL_MS = 6L * 60L * 60L * 1000L
+    private val visitorRegex = Regex("\"VISITOR_DATA\":\"([^\"]+)\"")
+    @Volatile
+    private var cachedVisitorData: String = ""
+    @Volatile
+    private var visitorFetchedAtMs: Long = 0L
+
+    private fun getVisitorData(): String {
+        val now = System.currentTimeMillis()
+        if (cachedVisitorData.isNotBlank() && now - visitorFetchedAtMs < VISITOR_TTL_MS) {
+            return cachedVisitorData
+        }
+        val fetched = runCatching {
+            val conn = (URL("https://music.youtube.com/").openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 5000
+                readTimeout = 7000
+                setRequestProperty("User-Agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15")
+            }
+            try {
+                if (conn.responseCode in 200..299) {
+                    val html = conn.inputStream.bufferedReader().use { it.readText() }
+                    visitorRegex.find(html)?.groupValues?.getOrNull(1).orEmpty()
+                } else {
+                    ""
+                }
+            } finally {
+                conn.disconnect()
+            }
+        }.getOrDefault("")
+        if (fetched.isNotBlank()) {
+            cachedVisitorData = fetched
+            visitorFetchedAtMs = now
+        }
+        return cachedVisitorData
+    }
     private const val MAX_CACHE_ENTRIES = 10
     private val streamCache = ConcurrentHashMap<String, CachedAudio>()
 
@@ -328,12 +364,13 @@ object InnertubeClient {
             }
         }
 
-        val first = executePostSpec(YtmCoreNative.playerRequestJson(videoId, "", false))
+        val visitorData = getVisitorData()
+        val first = executePostSpec(YtmCoreNative.playerRequestJson(videoId, visitorData, false))
         var pickedJson = YtmCoreNative.pickAudioJson(first, profile.id, onWifi)
         var playerJson = first
 
         if (pickedJson.isBlank()) {
-            val fallback = executePostSpec(YtmCoreNative.playerRequestJson(videoId, "", true))
+            val fallback = executePostSpec(YtmCoreNative.playerRequestJson(videoId, visitorData, true))
             pickedJson = YtmCoreNative.pickAudioJson(fallback, profile.id, onWifi)
             playerJson = fallback
         }
