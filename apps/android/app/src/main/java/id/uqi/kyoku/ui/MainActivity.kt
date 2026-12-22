@@ -243,6 +243,12 @@ private enum class AppTab(val label: String, val icon: ImageVector) {
     LYRICS("Lirik", Icons.Rounded.Lyrics),
 }
 
+private fun formatBytes(bytes: Long): String = when {
+    bytes >= 1_048_576L -> String.format(Locale.US, "%.1f MB", bytes / 1_048_576.0)
+    bytes >= 1024L -> "${bytes / 1024L} KB"
+    else -> "$bytes B"
+}
+
 private fun formatTime(ms: Long): String {
     val totalSec = (ms / 1000L).coerceAtLeast(0L)
     return "%d:%02d".format(totalSec / 60L, totalSec % 60L)
@@ -1216,13 +1222,21 @@ private fun PlayerRoot(
             UpdateAvailableDialog(
                 info = info,
                 currentVersion = appVersion,
-                onUpdate = {
+                onOpenBrowser = {
                     val target = info.apkUrl ?: info.htmlUrl
                     val opened = runCatching {
                         activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(target)))
                     }.isSuccess
                     if (!opened) toast("Tidak bisa membuka tautan update")
-                    availableUpdate = null
+                },
+                onInstallFile = { file ->
+                    AppUpdater.launchInstaller(activity, file)
+                        .onSuccess { opened ->
+                            if (!opened) toast("Izinkan install aplikasi, lalu ketuk Install")
+                        }
+                        .onFailure { err ->
+                            toast(err.message ?: "Gagal membuka installer")
+                        }
                 },
                 onIgnore = {
                     AppUpdater.ignoreVersion(activity, info.version)
@@ -3290,11 +3304,56 @@ private fun EqualizerDialog(
 private fun UpdateAvailableDialog(
     info: AppUpdateInfo,
     currentVersion: String,
-    onUpdate: () -> Unit,
+    onOpenBrowser: () -> Unit,
+    onInstallFile: (java.io.File) -> Unit,
     onIgnore: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var downloadJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    var isDownloading by remember { mutableStateOf(false) }
+    var downloadedBytes by remember { mutableLongStateOf(0L) }
+    var totalBytes by remember { mutableLongStateOf(-1L) }
+    var readyFile by remember { mutableStateOf<java.io.File?>(null) }
+    var downloadError by remember { mutableStateOf<String?>(null) }
+
+    fun startDownload() {
+        val url = info.apkUrl
+        if (url.isNullOrBlank()) {
+            onOpenBrowser()
+            return
+        }
+        downloadJob?.cancel()
+        downloadError = null
+        readyFile = null
+        downloadedBytes = 0L
+        totalBytes = -1L
+        isDownloading = true
+        downloadJob = scope.launch {
+            val res = withContext(Dispatchers.IO) {
+                AppUpdater.downloadApk(context, url) { done, total ->
+                    scope.launch(Dispatchers.Main) {
+                        downloadedBytes = done
+                        totalBytes = total
+                    }
+                }
+            }
+            isDownloading = false
+            res.onSuccess { file ->
+                readyFile = file
+                onInstallFile(file)
+            }.onFailure { err ->
+                if (err !is kotlinx.coroutines.CancellationException) {
+                    downloadError = err.message ?: "Unduhan gagal"
+                }
+            }
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose { downloadJob?.cancel() }
+    }
     val reduceMotion = remember(context) {
         runCatching {
             Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
@@ -3499,33 +3558,121 @@ private fun UpdateAvailableDialog(
                     }
                 }
 
-                Spacer(Modifier.height(20.dp))
+                Spacer(Modifier.height(18.dp))
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    OutlinedButton(
-                        onClick = onIgnore,
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(48.dp),
-                    ) {
-                        Text("Abaikan", color = InkMuted, fontSize = 14.sp, maxLines = 1)
+                when {
+                    isDownloading -> {
+                        val fraction = if (totalBytes > 0L) (downloadedBytes.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f) else null
+                        val statusText = if (totalBytes > 0L) {
+                            "${formatBytes(downloadedBytes)} / ${formatBytes(totalBytes)} (${((fraction ?: 0f) * 100).toInt()}%)"
+                        } else {
+                            "Mengunduh ${formatBytes(downloadedBytes)}..."
+                        }
+                        Text(statusText, color = Ink, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                        Spacer(Modifier.height(8.dp))
+                        if (fraction != null) {
+                            LinearProgressIndicator(
+                                progress = { fraction },
+                                color = Accent,
+                                trackColor = SurfaceHigh,
+                                modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
+                            )
+                        } else {
+                            LinearProgressIndicator(
+                                color = Accent,
+                                trackColor = SurfaceHigh,
+                                modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
+                            )
+                        }
+                        Spacer(Modifier.height(14.dp))
+                        OutlinedButton(
+                            onClick = {
+                                downloadJob?.cancel()
+                                isDownloading = false
+                            },
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth().height(48.dp),
+                        ) {
+                            Text("Batal", color = InkMuted, fontSize = 14.sp, maxLines = 1)
+                        }
                     }
-                    Button(
-                        onClick = onUpdate,
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = Accent,
-                            contentColor = Bg,
-                        ),
-                        modifier = Modifier
-                            .weight(1.4f)
-                            .height(48.dp),
-                    ) {
-                        Text("Update", fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                    readyFile != null -> {
+                        Text(
+                            "Unduhan selesai. Ketuk Install jika jendela installer belum terbuka.",
+                            color = AccentInk,
+                            fontSize = 13.sp,
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            OutlinedButton(
+                                onClick = onDismiss,
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.weight(1f).height(48.dp),
+                            ) {
+                                Text("Tutup", color = InkMuted, fontSize = 14.sp, maxLines = 1)
+                            }
+                            Button(
+                                onClick = { readyFile?.let(onInstallFile) },
+                                shape = RoundedCornerShape(14.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Bg),
+                                modifier = Modifier.weight(1.4f).height(48.dp),
+                            ) {
+                                Text("Install", fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                            }
+                        }
+                    }
+                    downloadError != null -> {
+                        Text(
+                            "Gagal mengunduh: $downloadError",
+                            color = AccentInk,
+                            fontSize = 13.sp,
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            OutlinedButton(
+                                onClick = onOpenBrowser,
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.weight(1f).height(48.dp),
+                            ) {
+                                Text("Browser", color = InkMuted, fontSize = 14.sp, maxLines = 1)
+                            }
+                            Button(
+                                onClick = ::startDownload,
+                                shape = RoundedCornerShape(14.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Bg),
+                                modifier = Modifier.weight(1.4f).height(48.dp),
+                            ) {
+                                Text("Coba lagi", fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                            }
+                        }
+                    }
+                    else -> {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            OutlinedButton(
+                                onClick = onIgnore,
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.weight(1f).height(48.dp),
+                            ) {
+                                Text("Abaikan", color = InkMuted, fontSize = 14.sp, maxLines = 1)
+                            }
+                            Button(
+                                onClick = ::startDownload,
+                                shape = RoundedCornerShape(14.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Bg),
+                                modifier = Modifier.weight(1.4f).height(48.dp),
+                            ) {
+                                Text("Update", fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                            }
+                        }
                     }
                 }
                 Spacer(Modifier.height(6.dp))
