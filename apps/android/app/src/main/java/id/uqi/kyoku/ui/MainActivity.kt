@@ -1,4 +1,4 @@
-package id.uqi.ytmmobile.ui
+package id.uqi.kyoku.ui
 
 import android.Manifest
 import android.bluetooth.BluetoothManager
@@ -145,25 +145,26 @@ import androidx.core.content.ContextCompat
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
-import id.uqi.ytmmobile.data.AuthState
-import id.uqi.ytmmobile.data.BluetoothDeviceRule
-import id.uqi.ytmmobile.data.DataProfile
-import id.uqi.ytmmobile.data.SessionStore
-import id.uqi.ytmmobile.data.FeedCache
-import id.uqi.ytmmobile.data.HomePage
-import id.uqi.ytmmobile.data.HomeShelf
-import id.uqi.ytmmobile.data.InnertubeClient
-import id.uqi.ytmmobile.data.LocalPlaylist
-import id.uqi.ytmmobile.data.LyricsData
-import id.uqi.ytmmobile.data.NowPlayingState
-import id.uqi.ytmmobile.data.PlaylistCard
-import id.uqi.ytmmobile.data.RepeatMode
-import id.uqi.ytmmobile.data.SearchSuggestion
-import id.uqi.ytmmobile.data.TrackItem
-import id.uqi.ytmmobile.data.YtmCoreNative
-import id.uqi.ytmmobile.driving.DriveModeStore
-import id.uqi.ytmmobile.playback.AudioCacheManager
-import id.uqi.ytmmobile.playback.PlaybackService
+import id.uqi.kyoku.data.AuthState
+import id.uqi.kyoku.data.BluetoothDeviceRule
+import id.uqi.kyoku.data.DataProfile
+import id.uqi.kyoku.data.SessionStore
+import id.uqi.kyoku.data.FeedCache
+import id.uqi.kyoku.data.HomePage
+import id.uqi.kyoku.data.HomeShelf
+import id.uqi.kyoku.data.InnertubeClient
+import id.uqi.kyoku.data.LocalPlaylist
+import id.uqi.kyoku.data.LyricsData
+import id.uqi.kyoku.data.NowPlayingState
+import id.uqi.kyoku.data.PlaylistCard
+import id.uqi.kyoku.data.RepeatMode
+import id.uqi.kyoku.data.SearchSuggestion
+import id.uqi.kyoku.data.TrackItem
+import id.uqi.kyoku.data.YtmCoreNative
+import id.uqi.kyoku.driving.DriveModeStore
+import id.uqi.kyoku.playback.AudioCacheManager
+import id.uqi.kyoku.playback.OfflineDownloadManager
+import id.uqi.kyoku.playback.PlaybackService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -217,11 +218,13 @@ private fun formatTime(ms: Long): String {
 }
 
 class MainActivity : ComponentActivity() {
+    @OptIn(UnstableApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         SessionStore.load(this)
         DriveModeStore.loadSavedData(this)
+        OfflineDownloadManager.ensureLoaded(this)
         setContent {
             MaterialTheme(colorScheme = AeriScheme) {
                 Surface(modifier = Modifier.fillMaxSize(), color = Bg) {
@@ -319,6 +322,8 @@ private fun PlayerRoot(
     val sleepTimerEndMs by DriveModeStore.sleepTimerEndMs.collectAsState()
     val sleepAfterCurrentTrack by DriveModeStore.sleepAfterCurrentTrack.collectAsState()
     val btRules by DriveModeStore.btRules.collectAsState()
+    val pinnedTracks by OfflineDownloadManager.pinnedTracks.collectAsState()
+    val pinnedIds = remember(pinnedTracks) { pinnedTracks.map { it.videoId }.toHashSet() }
     val accountName by SessionStore.accountName.collectAsState()
     val accountPhotoUrl by SessionStore.accountPhotoUrl.collectAsState()
 
@@ -328,6 +333,7 @@ private fun PlayerRoot(
     var positionMs by remember { mutableLongStateOf(0L) }
     var durationMs by remember { mutableLongStateOf(0L) }
     var cacheBytes by remember { mutableLongStateOf(0L) }
+    var offlineBytes by remember { mutableLongStateOf(0L) }
 
     // Per-genre in-memory + persistent disk cache (0ms switch, no reload!).
     var selectedGenre by remember { mutableStateOf("Semua") }
@@ -374,6 +380,38 @@ private fun PlayerRoot(
 
     fun refreshCacheSize() {
         cacheBytes = AudioCacheManager.totalCacheBytes(activity)
+        offlineBytes = OfflineDownloadManager.totalOfflineBytes(activity)
+    }
+
+    fun toggleOfflineTrack(track: TrackItem) {
+        if (OfflineDownloadManager.isPinned(track.videoId)) {
+            scope.launch {
+                withContext(Dispatchers.IO) {
+                    OfflineDownloadManager.unpinTrack(activity, track.videoId)
+                }
+                refreshCacheSize()
+                toast("Dihapus dari offline")
+            }
+            return
+        }
+        toast("Menyimpan offline...")
+        scope.launch {
+            val res = withContext(Dispatchers.IO) {
+                val audio = InnertubeClient.resolveAudio(
+                    context = activity,
+                    input = track.videoId,
+                    profile = profile,
+                    fallbackArtwork = track.thumbnailUrl,
+                ).getOrElse { return@withContext Result.failure(it) }
+                OfflineDownloadManager.pinTrack(activity, track, audio.url, audio.userAgent)
+            }
+            refreshCacheSize()
+            res.onSuccess {
+                toast("Tersimpan offline")
+            }.onFailure { err ->
+                toast(err.message ?: "Gagal menyimpan offline")
+            }
+        }
     }
 
     fun loadHomeForGenre(genre: String, forceRefresh: Boolean = false) {
@@ -756,12 +794,14 @@ private fun PlayerRoot(
                         loading = openedPlaylistLoading,
                         error = openedPlaylistError,
                         favorites = favorites,
+                        pinnedIds = pinnedIds,
                         currentTrackId = nowPlaying.trackId,
                         onBack = { openedPlaylistTitle = null },
                         onPlay = ::playTracks,
                         onPlayNext = ::playNextTrack,
                         onAddToQueue = ::addTrackToQueue,
                         onAddToPlaylist = { playlistPickerTrack = it },
+                        onToggleOffline = ::toggleOfflineTrack,
                         onToggleFav = { DriveModeStore.toggleFavorite(activity, it) },
                     )
                 } else {
@@ -775,6 +815,7 @@ private fun PlayerRoot(
                             loadingMore = homeLoadingMore,
                             error = if (genrePages[selectedGenre] == null) homeError else null,
                             favorites = favorites,
+                            pinnedIds = pinnedIds,
                             currentTrackId = nowPlaying.trackId,
                             profile = profile,
                             onSelectGenre = { g -> loadHomeForGenre(g, forceRefresh = false) },
@@ -790,22 +831,26 @@ private fun PlayerRoot(
                             onPlayNext = ::playNextTrack,
                             onAddToQueue = ::addTrackToQueue,
                             onAddToPlaylist = { playlistPickerTrack = it },
+                            onToggleOffline = ::toggleOfflineTrack,
                             onToggleFav = { DriveModeStore.toggleFavorite(activity, it) },
                         )
                         AppTab.SEARCH -> SearchScreen(
                             favorites = favorites,
+                            pinnedIds = pinnedIds,
                             currentTrackId = nowPlaying.trackId,
                             onOpenPlaylist = ::openOnlinePlaylist,
                             onPlay = ::playTracks,
                             onPlayNext = ::playNextTrack,
                             onAddToQueue = ::addTrackToQueue,
                             onAddToPlaylist = { playlistPickerTrack = it },
+                            onToggleOffline = ::toggleOfflineTrack,
                             onToggleFav = { DriveModeStore.toggleFavorite(activity, it) },
                         )
                         AppTab.QUEUE -> QueueScreen(
                             queue = queue,
                             currentIndex = currentIndex,
                             favorites = favorites,
+                            pinnedTracks = pinnedTracks,
                             playlists = localPlaylists,
                             authState = authState,
                             ytmPlaylists = ytmPlaylists,
@@ -821,6 +866,7 @@ private fun PlayerRoot(
                             onOpenOnlinePlaylist = { card -> openOnlinePlaylist(card, forceRefresh = false) },
                             onRequestSignIn = onRequestSignIn,
                             cacheBytes = cacheBytes,
+                            offlineBytes = offlineBytes,
                             onClearCache = {
                                 AudioCacheManager.clearCache(activity)
                                 refreshCacheSize()
@@ -828,9 +874,11 @@ private fun PlayerRoot(
                             },
                             onPlayIndex = { idx -> playTracks(queue, idx) },
                             onPlayFavorites = { idx -> playTracks(favorites, idx) },
+                            onPlayOffline = { idx -> playTracks(pinnedTracks, idx) },
                             onPlayNext = ::playNextTrack,
                             onAddToQueue = ::addTrackToQueue,
                             onAddToPlaylist = { playlistPickerTrack = it },
+                            onToggleOffline = ::toggleOfflineTrack,
                             onOpenLocalPlaylist = ::openLocalPlaylist,
                             onCreatePlaylist = { name ->
                                 DriveModeStore.createPlaylist(activity, name)
@@ -1081,6 +1129,7 @@ private fun HomeScreen(
     loadingMore: Boolean,
     error: String?,
     favorites: List<TrackItem>,
+    pinnedIds: Set<String>,
     currentTrackId: String,
     profile: DataProfile,
     onSelectGenre: (String) -> Unit,
@@ -1096,6 +1145,7 @@ private fun HomeScreen(
     onPlayNext: (TrackItem) -> Unit,
     onAddToQueue: (TrackItem) -> Unit,
     onAddToPlaylist: (TrackItem) -> Unit,
+    onToggleOffline: (TrackItem) -> Unit,
     onToggleFav: (TrackItem) -> Unit,
 ) {
     val listState = rememberLazyListState()
@@ -1242,10 +1292,12 @@ private fun HomeScreen(
                         track = track,
                         isActive = track.videoId == currentTrackId,
                         isFav = favorites.any { it.videoId == track.videoId },
+                        isPinned = track.videoId in pinnedIds,
                         onClick = { onPlay(shelf.songs, idx) },
                         onPlayNext = { onPlayNext(track) },
                         onAddToQueue = { onAddToQueue(track) },
                         onAddToPlaylist = { onAddToPlaylist(track) },
+                        onToggleOffline = { onToggleOffline(track) },
                         onToggleFav = { onToggleFav(track) },
                     )
                 }
@@ -1301,12 +1353,14 @@ private fun PlaylistDetailScreen(
     loading: Boolean,
     error: String?,
     favorites: List<TrackItem>,
+    pinnedIds: Set<String>,
     currentTrackId: String,
     onBack: () -> Unit,
     onPlay: (List<TrackItem>, Int) -> Unit,
     onPlayNext: (TrackItem) -> Unit,
     onAddToQueue: (TrackItem) -> Unit,
     onAddToPlaylist: (TrackItem) -> Unit,
+    onToggleOffline: (TrackItem) -> Unit,
     onToggleFav: (TrackItem) -> Unit,
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
@@ -1341,10 +1395,12 @@ private fun PlaylistDetailScreen(
                         track = t,
                         isActive = t.videoId == currentTrackId,
                         isFav = favorites.any { it.videoId == t.videoId },
+                        isPinned = t.videoId in pinnedIds,
                         onClick = { onPlay(tracks, idx) },
                         onPlayNext = { onPlayNext(t) },
                         onAddToQueue = { onAddToQueue(t) },
                         onAddToPlaylist = { onAddToPlaylist(t) },
+                        onToggleOffline = { onToggleOffline(t) },
                         onToggleFav = { onToggleFav(t) },
                     )
                 }
@@ -1356,12 +1412,14 @@ private fun PlaylistDetailScreen(
 @Composable
 private fun SearchScreen(
     favorites: List<TrackItem>,
+    pinnedIds: Set<String>,
     currentTrackId: String,
     onOpenPlaylist: (PlaylistCard) -> Unit,
     onPlay: (List<TrackItem>, Int) -> Unit,
     onPlayNext: (TrackItem) -> Unit,
     onAddToQueue: (TrackItem) -> Unit,
     onAddToPlaylist: (TrackItem) -> Unit,
+    onToggleOffline: (TrackItem) -> Unit,
     onToggleFav: (TrackItem) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -1605,10 +1663,12 @@ private fun SearchScreen(
                         track = t,
                         isActive = t.videoId == currentTrackId,
                         isFav = favorites.any { it.videoId == t.videoId },
+                        isPinned = t.videoId in pinnedIds,
                         onClick = { onPlay(songResults, idx) },
                         onPlayNext = { onPlayNext(t) },
                         onAddToQueue = { onAddToQueue(t) },
                         onAddToPlaylist = { onAddToPlaylist(t) },
+                        onToggleOffline = { onToggleOffline(t) },
                         onToggleFav = { onToggleFav(t) },
                     )
                 }
@@ -1646,6 +1706,7 @@ private fun QueueScreen(
     queue: List<TrackItem>,
     currentIndex: Int,
     favorites: List<TrackItem>,
+    pinnedTracks: List<TrackItem>,
     playlists: List<LocalPlaylist>,
     authState: AuthState,
     ytmPlaylists: List<PlaylistCard>,
@@ -1656,38 +1717,55 @@ private fun QueueScreen(
     onOpenOnlinePlaylist: (PlaylistCard) -> Unit,
     onRequestSignIn: () -> Unit,
     cacheBytes: Long,
+    offlineBytes: Long,
     onClearCache: () -> Unit,
     onPlayIndex: (Int) -> Unit,
     onPlayFavorites: (Int) -> Unit,
+    onPlayOffline: (Int) -> Unit,
     onPlayNext: (TrackItem) -> Unit,
     onAddToQueue: (TrackItem) -> Unit,
     onAddToPlaylist: (TrackItem) -> Unit,
+    onToggleOffline: (TrackItem) -> Unit,
     onOpenLocalPlaylist: (LocalPlaylist) -> Unit,
     onCreatePlaylist: (String) -> Unit,
     onDeletePlaylist: (LocalPlaylist) -> Unit,
     onToggleFav: (TrackItem) -> Unit,
 ) {
-    var mode by remember { mutableIntStateOf(0) } // 0=Antrian, 1=Favorit, 2=Playlist
+    var mode by remember { mutableIntStateOf(0) } // 0=Antrian, 1=Favorit, 2=Playlist, 3=Offline
     var showCreateDialog by remember { mutableStateOf(false) }
     val cacheMb = "%.1f MB".format(cacheBytes / (1024.0 * 1024.0))
+    val offlineMb = "%.1f MB".format(offlineBytes / (1024.0 * 1024.0))
 
     Column(modifier = Modifier.fillMaxSize()) {
         Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Text("Antrian", color = Ink, fontSize = 26.sp, fontWeight = FontWeight.Bold)
-                TextButton(onClick = onClearCache) {
-                    Text("Cache $cacheMb", color = InkMuted, fontSize = 11.sp)
+                if (mode == 3) {
+                    Text("Offline $offlineMb", color = InkMuted, fontSize = 11.sp, modifier = Modifier.padding(end = 12.dp))
+                } else {
+                    TextButton(onClick = onClearCache, modifier = Modifier.height(48.dp)) {
+                        Text("Cache $cacheMb", color = InkMuted, fontSize = 11.sp)
+                    }
                 }
             }
             Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(selected = mode == 0, onClick = { mode = 0 }, label = { Text("Putar (${queue.size})") })
-                FilterChip(selected = mode == 1, onClick = { mode = 1 }, label = { Text("Favorit (${favorites.size})") })
-                FilterChip(
-                    selected = mode == 2,
-                    onClick = { mode = 2 },
-                    label = { Text("Playlist (${playlists.size + if (authState == AuthState.SIGNED_IN) ytmPlaylists.size + 1 else 0})") },
-                )
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                item {
+                    FilterChip(selected = mode == 0, onClick = { mode = 0 }, label = { Text("Putar (${queue.size})") })
+                }
+                item {
+                    FilterChip(selected = mode == 1, onClick = { mode = 1 }, label = { Text("Favorit (${favorites.size})") })
+                }
+                item {
+                    FilterChip(
+                        selected = mode == 2,
+                        onClick = { mode = 2 },
+                        label = { Text("Playlist (${playlists.size + if (authState == AuthState.SIGNED_IN) ytmPlaylists.size + 1 else 0})") },
+                    )
+                }
+                item {
+                    FilterChip(selected = mode == 3, onClick = { mode = 3 }, label = { Text("Offline (${pinnedTracks.size})") })
+                }
             }
         }
 
@@ -1840,10 +1918,19 @@ private fun QueueScreen(
             }
             else -> {
                 val isFavTab = mode == 1
-                val list = if (isFavTab) favorites else queue
+                val isOfflineTab = mode == 3
+                val list = when {
+                    isFavTab -> favorites
+                    isOfflineTab -> pinnedTracks
+                    else -> queue
+                }
                 if (list.isEmpty()) {
                     Text(
-                        if (isFavTab) "Belum ada lagu favorit." else "Antrian masih kosong. Putar lagu dari Beranda atau Cari.",
+                        when {
+                            isFavTab -> "Belum ada lagu favorit."
+                            isOfflineTab -> "Belum ada lagu tersimpan offline. Ketuk titik tiga pada lagu lalu pilih Simpan Offline."
+                            else -> "Antrian masih kosong. Putar lagu dari Beranda atau Cari."
+                        },
                         color = InkMuted,
                         fontSize = 14.sp,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 24.dp),
@@ -1853,12 +1940,20 @@ private fun QueueScreen(
                         itemsIndexed(list) { idx, t ->
                             TrackRow(
                                 track = t,
-                                isActive = !isFavTab && idx == currentIndex,
+                                isActive = !isFavTab && !isOfflineTab && idx == currentIndex,
                                 isFav = favorites.any { it.videoId == t.videoId },
-                                onClick = { if (isFavTab) onPlayFavorites(idx) else onPlayIndex(idx) },
+                                isPinned = pinnedTracks.any { it.videoId == t.videoId },
+                                onClick = {
+                                    when {
+                                        isFavTab -> onPlayFavorites(idx)
+                                        isOfflineTab -> onPlayOffline(idx)
+                                        else -> onPlayIndex(idx)
+                                    }
+                                },
                                 onPlayNext = { onPlayNext(t) },
                                 onAddToQueue = { onAddToQueue(t) },
                                 onAddToPlaylist = { onAddToPlaylist(t) },
+                                onToggleOffline = { onToggleOffline(t) },
                                 onToggleFav = { onToggleFav(t) },
                             )
                         }
@@ -2155,10 +2250,12 @@ private fun TrackRow(
     track: TrackItem,
     isActive: Boolean = false,
     isFav: Boolean = false,
+    isPinned: Boolean = false,
     onClick: () -> Unit,
     onPlayNext: () -> Unit,
     onAddToQueue: () -> Unit,
     onAddToPlaylist: () -> Unit,
+    onToggleOffline: (() -> Unit)? = null,
     onToggleFav: () -> Unit,
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
@@ -2224,6 +2321,12 @@ private fun TrackRow(
                     text = { Text("Tambah ke playlist...", color = Ink) },
                     onClick = { menuExpanded = false; onAddToPlaylist() },
                 )
+                if (onToggleOffline != null) {
+                    DropdownMenuItem(
+                        text = { Text(if (isPinned) "Hapus Offline" else "Simpan Offline", color = if (isPinned) AccentInk else Ink) },
+                        onClick = { menuExpanded = false; onToggleOffline() },
+                    )
+                }
             }
         }
     }

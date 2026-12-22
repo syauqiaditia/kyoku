@@ -1,4 +1,4 @@
-package id.uqi.ytmmobile.playback
+package id.uqi.kyoku.playback
 
 import android.content.Context
 import android.net.Uri

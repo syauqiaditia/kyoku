@@ -1,13 +1,13 @@
-package id.uqi.ytmmobile.driving
+package id.uqi.kyoku.driving
 
 import android.content.Context
-import id.uqi.ytmmobile.data.BluetoothDeviceRule
-import id.uqi.ytmmobile.data.DataProfile
-import id.uqi.ytmmobile.data.LocalPlaylist
-import id.uqi.ytmmobile.data.LyricsData
-import id.uqi.ytmmobile.data.NowPlayingState
-import id.uqi.ytmmobile.data.RepeatMode
-import id.uqi.ytmmobile.data.TrackItem
+import id.uqi.kyoku.data.BluetoothDeviceRule
+import id.uqi.kyoku.data.DataProfile
+import id.uqi.kyoku.data.LocalPlaylist
+import id.uqi.kyoku.data.LyricsData
+import id.uqi.kyoku.data.NowPlayingState
+import id.uqi.kyoku.data.RepeatMode
+import id.uqi.kyoku.data.TrackItem
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow

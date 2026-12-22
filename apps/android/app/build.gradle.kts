@@ -13,11 +13,11 @@ val keystoreProps = Properties().apply {
 val hasReleaseKey = keystoreProps.getProperty("storeFile")?.isNotBlank() == true
 
 android {
-    namespace = "id.uqi.ytmmobile"
+    namespace = "id.uqi.kyoku"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "id.uqi.ytmmobile"
+        applicationId = "id.uqi.kyoku"
         minSdk = 26
         targetSdk = 35
         versionCode = 1

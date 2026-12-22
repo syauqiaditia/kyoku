@@ -1,4 +1,4 @@
-package id.uqi.ytmmobile.playback
+package id.uqi.kyoku.playback
 
 import android.content.Context
 import android.net.Uri
@@ -12,7 +12,7 @@ import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.cache.CacheWriter
 import androidx.media3.datasource.cache.NoOpCacheEvictor
 import androidx.media3.datasource.cache.SimpleCache
-import id.uqi.ytmmobile.data.TrackItem
+import id.uqi.kyoku.data.TrackItem
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow

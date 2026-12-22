@@ -1,4 +1,4 @@
-package id.uqi.ytmmobile.ui
+package id.uqi.kyoku.ui
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory

@@ -1,4 +1,4 @@
-package id.uqi.ytmmobile.playback
+package id.uqi.kyoku.playback
 
 import android.content.Context
 import android.content.Intent
@@ -24,10 +24,11 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
-import id.uqi.ytmmobile.data.DataProfile
-import id.uqi.ytmmobile.data.InnertubeClient
-import id.uqi.ytmmobile.data.RepeatMode
-import id.uqi.ytmmobile.driving.DriveModeStore
+import id.uqi.kyoku.data.DataProfile
+import id.uqi.kyoku.data.InnertubeClient
+import id.uqi.kyoku.data.LyricsCache
+import id.uqi.kyoku.data.RepeatMode
+import id.uqi.kyoku.driving.DriveModeStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -72,12 +73,13 @@ class PlaybackService : MediaSessionService() {
     override fun onCreate() {
         super.onCreate()
         DriveModeStore.ensureLoaded(this)
+        OfflineDownloadManager.ensureLoaded(this)
         httpFactory = DefaultHttpDataSource.Factory()
             .setAllowCrossProtocolRedirects(true)
             .setConnectTimeoutMs(6000)
             .setReadTimeoutMs(9000)
 
-        cacheFactory = AudioCacheManager.dataSourceFactory(this, httpFactory)
+        cacheFactory = OfflineDownloadManager.buildDataSourceFactory(this, httpFactory)
 
         // Larger audio buffer in memory so short network drops never stutter playback.
         val loadControl = DefaultLoadControl.Builder()
@@ -420,7 +422,8 @@ class PlaybackService : MediaSessionService() {
         currentMediaItem = null
         triedHlsFallback = false
 
-        val alreadyCached = AudioCacheManager.cachedBytes(this, track.videoId) > 256_000L
+        val isPinned = OfflineDownloadManager.isPinned(track.videoId)
+        val alreadyCached = isPinned || AudioCacheManager.cachedBytes(this, track.videoId) > 256_000L
         DriveModeStore.setCurrentIndex(index)
         DriveModeStore.setLyrics(null)
         DriveModeStore.resetLyricOffset()
@@ -435,7 +438,11 @@ class PlaybackService : MediaSessionService() {
                 isPlaying = true,
                 positionMs = 0L,
                 durationMs = 0L,
-                streamInfo = if (alreadyCached) "Memutar dari cache..." else "Menyiapkan audio...",
+                streamInfo = when {
+                    isPinned -> "Memutar offline..."
+                    alreadyCached -> "Memutar dari cache..."
+                    else -> "Menyiapkan audio..."
+                },
             )
         }
 
@@ -449,8 +456,13 @@ class PlaybackService : MediaSessionService() {
             )
             audioResult.onSuccess { audio ->
                 val codec = if (audio.opus) "Opus" else "AAC"
-                val cachedNow = AudioCacheManager.cachedBytes(this@PlaybackService, audio.videoId) > 256_000L
-                val info = if (cachedNow) "$codec ${audio.kbps} kbps • Cache" else "$codec ${audio.kbps} kbps"
+                val isPinnedNow = OfflineDownloadManager.isPinned(audio.videoId)
+                val cachedNow = isPinnedNow || AudioCacheManager.cachedBytes(this@PlaybackService, audio.videoId) > 256_000L
+                val info = when {
+                    isPinnedNow -> "$codec ${audio.kbps} kbps • Offline"
+                    cachedNow -> "$codec ${audio.kbps} kbps • Cache"
+                    else -> "$codec ${audio.kbps} kbps"
+                }
                 DriveModeStore.updateNowPlaying {
                     it.copy(
                         trackId = audio.videoId,
@@ -494,11 +506,63 @@ class PlaybackService : MediaSessionService() {
                     startPrebufferMonitor()
                 }
 
-                val lyrics = InnertubeClient.fetchLyrics(audio.title, audio.artist).getOrNull()
+                val lyrics = InnertubeClient.fetchLyrics(
+                    context = this@PlaybackService,
+                    videoId = audio.videoId,
+                    title = audio.title,
+                    artist = audio.artist,
+                ).getOrNull()
                 if (DriveModeStore.nowPlaying.value.trackId == audio.videoId) {
                     DriveModeStore.setLyrics(lyrics)
                 }
             }.onFailure { err ->
+                val hasOffline = OfflineDownloadManager.isPinned(track.videoId) &&
+                    runCatching {
+                        OfflineDownloadManager.getOfflineCache(this@PlaybackService)
+                            .getCachedSpans(track.videoId)
+                            .isNotEmpty()
+                    }.getOrDefault(false)
+                if (hasOffline) {
+                    val offlineLyrics = LyricsCache.get(this@PlaybackService, track.videoId)
+                    DriveModeStore.updateNowPlaying {
+                        it.copy(
+                            trackId = track.videoId,
+                            title = track.title,
+                            artist = track.artist,
+                            artworkUrl = track.thumbnailUrl,
+                            isFromCache = true,
+                            streamInfo = "Offline",
+                        )
+                    }
+                    DriveModeStore.setLyrics(offlineLyrics)
+                    launch(Dispatchers.Main) {
+                        if (DriveModeStore.currentIndex.value != index) return@launch
+                        currentLoudnessDb = null
+                        currentHlsUrl = null
+                        triedHlsFallback = true
+                        applyLoudnessGain()
+                        val meta = MediaMetadata.Builder()
+                            .setTitle(track.title)
+                            .setArtist(track.artist)
+                            .apply {
+                                if (!track.thumbnailUrl.isNullOrBlank()) {
+                                    setArtworkUri(Uri.parse(track.thumbnailUrl))
+                                }
+                            }
+                            .build()
+                        val item = MediaItem.Builder()
+                            .setMediaId(track.videoId)
+                            .setCustomCacheKey(track.videoId)
+                            .setUri("https://offline.invalid/${track.videoId}")
+                            .setMediaMetadata(meta)
+                            .build()
+                        currentMediaItem = item
+                        exoPlayer.setMediaSource(DefaultMediaSourceFactory(cacheFactory).createMediaSource(item))
+                        exoPlayer.prepare()
+                        exoPlayer.play()
+                    }
+                    return@onFailure
+                }
                 DriveModeStore.updateNowPlaying {
                     it.copy(
                         isBuffering = false,
@@ -534,11 +598,11 @@ class PlaybackService : MediaSessionService() {
 
     companion object {
         private const val TAG = "YtmPlayback"
-        const val ACTION_PLAY = "id.uqi.ytmmobile.action.PLAY"
-        const val ACTION_PAUSE = "id.uqi.ytmmobile.action.PAUSE"
-        const val ACTION_NEXT = "id.uqi.ytmmobile.action.NEXT"
-        const val ACTION_PREV = "id.uqi.ytmmobile.action.PREV"
-        const val ACTION_PLAY_INDEX = "id.uqi.ytmmobile.action.PLAY_INDEX"
+        const val ACTION_PLAY = "id.uqi.kyoku.action.PLAY"
+        const val ACTION_PAUSE = "id.uqi.kyoku.action.PAUSE"
+        const val ACTION_NEXT = "id.uqi.kyoku.action.NEXT"
+        const val ACTION_PREV = "id.uqi.kyoku.action.PREV"
+        const val ACTION_PLAY_INDEX = "id.uqi.kyoku.action.PLAY_INDEX"
         private const val EXTRA_INDEX = "extra_index"
 
         fun sendAction(context: Context, action: String) {

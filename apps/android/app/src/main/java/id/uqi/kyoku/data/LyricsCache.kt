@@ -1,4 +1,4 @@
-package id.uqi.ytmmobile.data
+package id.uqi.kyoku.data
 
 import android.content.Context
 import org.json.JSONArray

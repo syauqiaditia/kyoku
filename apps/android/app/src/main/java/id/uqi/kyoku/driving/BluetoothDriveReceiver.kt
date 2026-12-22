@@ -1,4 +1,4 @@
-package id.uqi.ytmmobile.driving
+package id.uqi.kyoku.driving
 
 import android.Manifest
 import android.bluetooth.BluetoothDevice
@@ -8,9 +8,9 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.core.content.ContextCompat
-import id.uqi.ytmmobile.data.BluetoothDeviceRule
-import id.uqi.ytmmobile.data.YtmCoreNative
-import id.uqi.ytmmobile.playback.PlaybackService
+import id.uqi.kyoku.data.BluetoothDeviceRule
+import id.uqi.kyoku.data.YtmCoreNative
+import id.uqi.kyoku.playback.PlaybackService
 import org.json.JSONObject
 
 class BluetoothDriveReceiver : BroadcastReceiver() {

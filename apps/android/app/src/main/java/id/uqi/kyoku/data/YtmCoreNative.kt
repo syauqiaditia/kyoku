@@ -1,4 +1,4 @@
-package id.uqi.ytmmobile.data
+package id.uqi.kyoku.data
 
 object YtmCoreNative {
     init {
@@ -32,4 +32,9 @@ object YtmCoreNative {
     external fun parseSavedPlaylistsJson(responseJson: String): String
     external fun radioRequestJson(videoId: String, hl: String, gl: String): String
     external fun parseRadioTracksJson(responseJson: String, excludeVideoId: String): String
+    external fun watchNextTabsRequestJson(videoId: String, hl: String, gl: String): String
+    external fun parseLyricsBrowseId(responseJson: String): String
+    external fun lyricsBrowseRequestJson(browseId: String, hl: String, gl: String): String
+    external fun parseYtmLyricsJson(responseJson: String): String
+    external fun extractHlsManifestUrl(playerResponseJson: String): String
 }
