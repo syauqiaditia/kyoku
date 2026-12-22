@@ -3,6 +3,10 @@ package id.uqi.kyoku.driving
 import android.content.Context
 import id.uqi.kyoku.data.BluetoothDeviceRule
 import id.uqi.kyoku.data.DataProfile
+import id.uqi.kyoku.data.EqCapabilities
+import id.uqi.kyoku.data.EqProfile
+import id.uqi.kyoku.data.builtInEqProfiles
+import id.uqi.kyoku.data.scaleEqBands
 import id.uqi.kyoku.data.LocalPlaylist
 import id.uqi.kyoku.data.LyricsData
 import id.uqi.kyoku.data.NowPlayingState
@@ -62,6 +66,21 @@ object DriveModeStore {
     private val _loudnessNormEnabled = MutableStateFlow(true)
     val loudnessNormEnabled: StateFlow<Boolean> = _loudnessNormEnabled.asStateFlow()
 
+    private val _eqEnabled = MutableStateFlow(false)
+    val eqEnabled: StateFlow<Boolean> = _eqEnabled.asStateFlow()
+
+    private val _eqPresetName = MutableStateFlow("Flat")
+    val eqPresetName: StateFlow<String> = _eqPresetName.asStateFlow()
+
+    private val _eqBandsMb = MutableStateFlow(listOf(0, 0, 0, 0, 0))
+    val eqBandsMb: StateFlow<List<Int>> = _eqBandsMb.asStateFlow()
+
+    private val _eqCustomProfiles = MutableStateFlow<List<EqProfile>>(emptyList())
+    val eqCustomProfiles: StateFlow<List<EqProfile>> = _eqCustomProfiles.asStateFlow()
+
+    private val _eqCapabilities = MutableStateFlow(EqCapabilities())
+    val eqCapabilities: StateFlow<EqCapabilities> = _eqCapabilities.asStateFlow()
+
     private val _sleepTimerEndMs = MutableStateFlow(0L)
     val sleepTimerEndMs: StateFlow<Long> = _sleepTimerEndMs.asStateFlow()
 
@@ -95,6 +114,14 @@ object DriveModeStore {
 
     fun setDataProfile(profile: DataProfile) {
         _dataProfile.value = profile
+    }
+
+    fun setDataProfile(context: Context, profile: DataProfile) {
+        _dataProfile.value = profile
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .putString("data_profile", profile.id)
+            .apply()
     }
 
     fun setQueue(tracks: List<TrackItem>, startIndex: Int) {
@@ -198,7 +225,14 @@ object DriveModeStore {
         _repeatMode.value = runCatching {
             RepeatMode.valueOf(prefs.getString("repeat_mode", RepeatMode.OFF.name) ?: RepeatMode.OFF.name)
         }.getOrDefault(RepeatMode.OFF)
+        val savedProfileId = prefs.getString("data_profile", DataProfile.BALANCED.id)
+        _dataProfile.value = DataProfile.entries.firstOrNull { it.id == savedProfileId } ?: DataProfile.BALANCED
         _loudnessNormEnabled.value = prefs.getBoolean("loudness_norm_enabled", true)
+        _eqEnabled.value = prefs.getBoolean("eq_enabled", false)
+        _eqPresetName.value = prefs.getString("eq_preset", "Flat") ?: "Flat"
+        _eqBandsMb.value = decodeIntList(prefs.getString("eq_bands_mb", "[0,0,0,0,0]") ?: "[0,0,0,0,0]")
+            .ifEmpty { listOf(0, 0, 0, 0, 0) }
+        _eqCustomProfiles.value = decodeEqProfiles(prefs.getString("eq_custom_profiles", "[]") ?: "[]")
         val savedSleepEnd = prefs.getLong("sleep_timer_end_ms", 0L)
         if (savedSleepEnd > System.currentTimeMillis()) {
             _sleepTimerEndMs.value = savedSleepEnd
@@ -262,6 +296,106 @@ object DriveModeStore {
             .edit()
             .putBoolean("loudness_norm_enabled", enabled)
             .apply()
+    }
+
+    fun setEqCapabilities(caps: EqCapabilities) {
+        _eqCapabilities.value = caps
+        if (caps.bands.isNotEmpty() && _eqBandsMb.value.size != caps.bands.size) {
+            _eqBandsMb.value = scaleEqBands(_eqBandsMb.value, caps.bands)
+        }
+    }
+
+    fun setEqEnabled(context: Context, enabled: Boolean) {
+        _eqEnabled.value = enabled
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean("eq_enabled", enabled)
+            .apply()
+    }
+
+    fun applyEqProfile(context: Context, profile: EqProfile) {
+        val bands = scaleEqBands(profile.bandsMb, _eqCapabilities.value.bands)
+        _eqPresetName.value = profile.name
+        _eqBandsMb.value = bands
+        _eqEnabled.value = true
+        persistEq(context)
+    }
+
+    fun setEqBandLevel(context: Context, bandIndex: Int, levelMb: Int) {
+        val caps = _eqCapabilities.value.bands
+        if (bandIndex !in caps.indices) return
+        val cur = scaleEqBands(_eqBandsMb.value, caps).toMutableList()
+        cur[bandIndex] = levelMb.coerceIn(caps[bandIndex].minMb, caps[bandIndex].maxMb)
+        _eqBandsMb.value = cur
+        _eqPresetName.value = "Custom"
+        _eqEnabled.value = true
+        persistEq(context)
+    }
+
+    fun saveCustomEqProfile(context: Context, rawName: String): Boolean {
+        val name = rawName.trim()
+        if (name.isBlank()) return false
+        if (builtInEqProfiles.any { it.name.equals(name, ignoreCase = true) } || name.equals("Custom", ignoreCase = true)) {
+            return false
+        }
+        val bands = scaleEqBands(_eqBandsMb.value, _eqCapabilities.value.bands)
+        val profile = EqProfile(name = name, bandsMb = bands, builtIn = false)
+        val updated = listOf(profile) + _eqCustomProfiles.value.filterNot { it.name.equals(name, ignoreCase = true) }
+        _eqCustomProfiles.value = updated
+        _eqPresetName.value = name
+        persistEq(context)
+        return true
+    }
+
+    fun deleteCustomEqProfile(context: Context, name: String) {
+        val updated = _eqCustomProfiles.value.filterNot { it.name.equals(name, ignoreCase = true) }
+        _eqCustomProfiles.value = updated
+        if (_eqPresetName.value.equals(name, ignoreCase = true)) {
+            _eqPresetName.value = "Custom"
+        }
+        persistEq(context)
+    }
+
+    private fun persistEq(context: Context) {
+        val profilesArr = JSONArray()
+        _eqCustomProfiles.value.forEach { p ->
+            profilesArr.put(
+                JSONObject().apply {
+                    put("name", p.name)
+                    put("bands_mb", JSONArray(p.bandsMb))
+                },
+            )
+        }
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean("eq_enabled", _eqEnabled.value)
+            .putString("eq_preset", _eqPresetName.value)
+            .putString("eq_bands_mb", JSONArray(_eqBandsMb.value).toString())
+            .putString("eq_custom_profiles", profilesArr.toString())
+            .apply()
+    }
+
+    private fun decodeIntList(raw: String): List<Int> {
+        val arr = runCatching { JSONArray(raw) }.getOrDefault(JSONArray())
+        return buildList(arr.length()) {
+            for (i in 0 until arr.length()) add(arr.optInt(i, 0))
+        }
+    }
+
+    private fun decodeEqProfiles(raw: String): List<EqProfile> {
+        val arr = runCatching { JSONArray(raw) }.getOrDefault(JSONArray())
+        return buildList(arr.length()) {
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val name = o.optString("name").trim()
+                if (name.isBlank()) continue
+                val bandsArr = o.optJSONArray("bands_mb") ?: continue
+                val bands = buildList(bandsArr.length()) {
+                    for (j in 0 until bandsArr.length()) add(bandsArr.optInt(j, 0))
+                }
+                if (bands.isNotEmpty()) add(EqProfile(name = name, bandsMb = bands, builtIn = false))
+            }
+        }
     }
 
     fun setSleepTimerMinutes(context: Context, mins: Int) {

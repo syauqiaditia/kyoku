@@ -1,6 +1,7 @@
 package id.uqi.kyoku.ui
 
 import android.Manifest
+import java.util.Locale
 import android.bluetooth.BluetoothManager
 import android.content.ComponentName
 import android.content.Context
@@ -67,6 +68,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DirectionsCar
 import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Home
@@ -137,6 +139,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -148,6 +151,10 @@ import androidx.media3.session.SessionToken
 import id.uqi.kyoku.data.AuthState
 import id.uqi.kyoku.data.BluetoothDeviceRule
 import id.uqi.kyoku.data.DataProfile
+import id.uqi.kyoku.data.EqCapabilities
+import id.uqi.kyoku.data.EqProfile
+import id.uqi.kyoku.data.builtInEqProfiles
+import id.uqi.kyoku.data.scaleEqBands
 import id.uqi.kyoku.data.SessionStore
 import id.uqi.kyoku.data.FeedCache
 import id.uqi.kyoku.data.HomePage
@@ -319,6 +326,11 @@ private fun PlayerRoot(
     val shuffleEnabled by DriveModeStore.shuffleEnabled.collectAsState()
     val repeatMode by DriveModeStore.repeatMode.collectAsState()
     val loudnessNormEnabled by DriveModeStore.loudnessNormEnabled.collectAsState()
+    val eqEnabled by DriveModeStore.eqEnabled.collectAsState()
+    val eqPresetName by DriveModeStore.eqPresetName.collectAsState()
+    val eqBandsMb by DriveModeStore.eqBandsMb.collectAsState()
+    val eqCustomProfiles by DriveModeStore.eqCustomProfiles.collectAsState()
+    val eqCapabilities by DriveModeStore.eqCapabilities.collectAsState()
     val sleepTimerEndMs by DriveModeStore.sleepTimerEndMs.collectAsState()
     val sleepAfterCurrentTrack by DriveModeStore.sleepAfterCurrentTrack.collectAsState()
     val btRules by DriveModeStore.btRules.collectAsState()
@@ -354,6 +366,7 @@ private fun PlayerRoot(
     var showAccountDialog by remember { mutableStateOf(false) }
     var showBluetoothDialog by remember { mutableStateOf(false) }
     var showSleepTimerDialog by remember { mutableStateOf(false) }
+    var showEqualizerDialog by remember { mutableStateOf(false) }
     var sleepRemainingMs by remember { mutableLongStateOf(0L) }
 
     LaunchedEffect(sleepTimerEndMs) {
@@ -937,10 +950,13 @@ private fun PlayerRoot(
                 repeatMode = repeatMode,
                 sleepLabel = sleepLabel,
                 sleepActive = sleepActive,
-                onSelectProfile = DriveModeStore::setDataProfile,
+                eqActive = eqEnabled,
+                eqLabel = if (eqEnabled) "EQ: $eqPresetName" else "EQ",
+                onSelectProfile = { DriveModeStore.setDataProfile(activity, it) },
                 onToggleShuffle = { DriveModeStore.toggleShuffle(activity) },
                 onCycleRepeat = { DriveModeStore.cycleRepeatMode(activity) },
                 onOpenSleepTimer = { showSleepTimerDialog = true },
+                onOpenEqualizer = { showEqualizerDialog = true },
                 onDismiss = { showNowPlaying = false },
                 onToggleFav = {
                     currentTrack?.let { DriveModeStore.toggleFavorite(activity, it) }
@@ -1033,6 +1049,26 @@ private fun PlayerRoot(
                         OutlinedButton(
                             onClick = {
                                 showAccountDialog = false
+                                showEqualizerDialog = true
+                            },
+                            modifier = Modifier.fillMaxWidth().height(48.dp),
+                        ) {
+                            Icon(
+                                Icons.Rounded.GraphicEq,
+                                contentDescription = null,
+                                tint = if (eqEnabled) AccentInk else Ink,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                if (eqEnabled) "Equalizer ($eqPresetName)" else "Equalizer (Mati)",
+                                fontSize = 13.sp,
+                                maxLines = 1,
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                showAccountDialog = false
                                 showBluetoothDialog = true
                             },
                             modifier = Modifier.fillMaxWidth().height(48.dp),
@@ -1080,6 +1116,32 @@ private fun PlayerRoot(
                     showSleepTimerDialog = false
                 },
                 onDismiss = { showSleepTimerDialog = false },
+            )
+        }
+
+        if (showEqualizerDialog) {
+            EqualizerDialog(
+                enabled = eqEnabled,
+                activePreset = eqPresetName,
+                bandsMb = eqBandsMb,
+                customProfiles = eqCustomProfiles,
+                capabilities = eqCapabilities,
+                onToggleEnabled = { DriveModeStore.setEqEnabled(activity, it) },
+                onSelectProfile = { DriveModeStore.applyEqProfile(activity, it) },
+                onChangeBand = { bandIdx, mb -> DriveModeStore.setEqBandLevel(activity, bandIdx, mb) },
+                onSaveCustom = { name ->
+                    val ok = DriveModeStore.saveCustomEqProfile(activity, name)
+                    if (ok) toast("Preset \"$name\" disimpan") else toast("Nama preset tidak valid atau dipakai bawaan")
+                    ok
+                },
+                onDeleteCustom = { name ->
+                    DriveModeStore.deleteCustomEqProfile(activity, name)
+                    toast("Preset \"$name\" dihapus")
+                },
+                onResetFlat = {
+                    DriveModeStore.applyEqProfile(activity, builtInEqProfiles.first())
+                },
+                onDismiss = { showEqualizerDialog = false },
             )
         }
 
@@ -2397,10 +2459,13 @@ private fun NowPlayingSheet(
     repeatMode: RepeatMode,
     sleepLabel: String,
     sleepActive: Boolean,
+    eqActive: Boolean,
+    eqLabel: String,
     onSelectProfile: (DataProfile) -> Unit,
     onToggleShuffle: () -> Unit,
     onCycleRepeat: () -> Unit,
     onOpenSleepTimer: () -> Unit,
+    onOpenEqualizer: () -> Unit,
     onDismiss: () -> Unit,
     onToggleFav: () -> Unit,
     onAddToPlaylist: () -> Unit,
@@ -2571,14 +2636,27 @@ private fun NowPlayingSheet(
                         tint = if (sleepActive) AccentInk else InkMuted,
                         modifier = Modifier.size(18.dp),
                     )
-                    Spacer(Modifier.width(6.dp))
-                    Text(sleepLabel, color = if (sleepActive) AccentInk else InkMuted, fontSize = 13.sp, maxLines = 1)
+                    Spacer(Modifier.width(4.dp))
+                    Text(sleepLabel, color = if (sleepActive) AccentInk else InkMuted, fontSize = 12.sp, maxLines = 1)
+                }
+                TextButton(
+                    onClick = onOpenEqualizer,
+                    modifier = Modifier.height(48.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.GraphicEq,
+                        contentDescription = null,
+                        tint = if (eqActive) AccentInk else InkMuted,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text(eqLabel, color = if (eqActive) AccentInk else InkMuted, fontSize = 12.sp, maxLines = 1)
                 }
                 TextButton(
                     onClick = onOpenLyrics,
                     modifier = Modifier.height(48.dp),
                 ) {
-                    Text("Buka lirik penuh", color = AccentInk, fontSize = 13.sp, maxLines = 1)
+                    Text("Lirik penuh", color = AccentInk, fontSize = 12.sp, maxLines = 1)
                 }
             }
         }
@@ -2906,6 +2984,214 @@ private fun BluetoothSettingsDialog(
         confirmButton = {
             TextButton(onClick = onDismiss) {
                 Text("Selesai", color = AccentInk)
+            }
+        },
+    )
+}
+
+
+private fun formatFreqHz(hz: Int): String =
+    if (hz >= 1000) {
+        val khz = hz / 1000.0
+        if (khz % 1.0 == 0.0) "${khz.toInt()} kHz" else String.format(Locale.US, "%.1f kHz", khz)
+    } else {
+        "$hz Hz"
+    }
+
+private fun formatDb(mb: Int): String {
+    val db = mb / 100.0
+    val sign = if (db > 0.05) "+" else ""
+    return "$sign${String.format(Locale.US, "%.1f", db)} dB"
+}
+
+@Composable
+private fun EqualizerDialog(
+    enabled: Boolean,
+    activePreset: String,
+    bandsMb: List<Int>,
+    customProfiles: List<EqProfile>,
+    capabilities: EqCapabilities,
+    onToggleEnabled: (Boolean) -> Unit,
+    onSelectProfile: (EqProfile) -> Unit,
+    onChangeBand: (Int, Int) -> Unit,
+    onSaveCustom: (String) -> Boolean,
+    onDeleteCustom: (String) -> Unit,
+    onResetFlat: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val bands = capabilities.bands
+    val levels = remember(bandsMb, bands) { scaleEqBands(bandsMb, bands) }
+    var showSaveInput by remember { mutableStateOf(false) }
+    var presetNameInput by remember { mutableStateOf("") }
+    val allProfiles = remember(customProfiles) { builtInEqProfiles + customProfiles }
+
+    if (showSaveInput) {
+        AlertDialog(
+            onDismissRequest = { showSaveInput = false },
+            containerColor = SurfaceBase,
+            title = { Text("Simpan Preset Custom", color = Ink) },
+            text = {
+                OutlinedTextField(
+                    value = presetNameInput,
+                    onValueChange = { presetNameInput = it },
+                    singleLine = true,
+                    placeholder = { Text("Mis. Mobil, Headset, Malam", color = InkMuted) },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        if (onSaveCustom(presetNameInput)) {
+                            presetNameInput = ""
+                            showSaveInput = false
+                        }
+                    },
+                ) {
+                    Text("Simpan", color = AccentInk)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSaveInput = false }) {
+                    Text("Batal", color = InkMuted)
+                }
+            },
+        )
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = SurfaceBase,
+        title = {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Equalizer", color = Ink, fontWeight = FontWeight.Bold)
+                    Text(
+                        if (enabled) "Preset: $activePreset" else "Mati",
+                        color = if (enabled) AccentInk else InkMuted,
+                        fontSize = 12.sp,
+                    )
+                }
+                Switch(
+                    checked = enabled,
+                    onCheckedChange = onToggleEnabled,
+                    colors = SwitchDefaults.colors(checkedTrackColor = Accent, checkedThumbColor = Bg),
+                )
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                if (capabilities.checked && !capabilities.supported) {
+                    Text(
+                        "Equalizer hardware tidak tersedia di perangkat ini.",
+                        color = AccentInk,
+                        fontSize = 12.sp,
+                    )
+                }
+
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(allProfiles, key = { "${it.builtIn}_${it.name}" }) { prof ->
+                        val selected = activePreset.equals(prof.name, ignoreCase = true)
+                        FilterChip(
+                            selected = selected,
+                            onClick = { onSelectProfile(prof) },
+                            label = {
+                                Text(prof.name, fontSize = 12.sp, maxLines = 1)
+                            },
+                            trailingIcon = if (!prof.builtIn) {
+                                {
+                                    Icon(
+                                        Icons.Rounded.Close,
+                                        contentDescription = "Hapus preset ${prof.name}",
+                                        modifier = Modifier
+                                            .size(16.dp)
+                                            .clickable { onDeleteCustom(prof.name) },
+                                    )
+                                }
+                            } else {
+                                null
+                            },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = Accent,
+                                selectedLabelColor = Ink,
+                                selectedTrailingIconColor = Ink,
+                            ),
+                        )
+                    }
+                }
+
+                HorizontalDivider(color = DividerColor)
+
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    bands.forEachIndexed { idx, band ->
+                        val valueMb = levels.getOrElse(idx) { 0 }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = formatFreqHz(band.centerFreqHz),
+                                color = InkMuted,
+                                fontSize = 12.sp,
+                                modifier = Modifier.width(56.dp),
+                            )
+                            Slider(
+                                value = valueMb.toFloat(),
+                                onValueChange = { raw ->
+                                    val snapped = (raw / 50f).toInt() * 50
+                                    onChangeBand(idx, snapped)
+                                },
+                                valueRange = band.minMb.toFloat()..band.maxMb.toFloat(),
+                                colors = SliderDefaults.colors(
+                                    thumbColor = if (enabled) Accent else InkMuted,
+                                    activeTrackColor = if (enabled) Accent else InkMuted,
+                                    inactiveTrackColor = SurfaceHigh,
+                                ),
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text(
+                                text = formatDb(valueMb),
+                                color = if (enabled && valueMb != 0) AccentInk else InkMuted,
+                                fontSize = 11.sp,
+                                textAlign = TextAlign.End,
+                                modifier = Modifier.width(52.dp),
+                            )
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TextButton(onClick = onResetFlat, modifier = Modifier.height(48.dp)) {
+                        Text("Reset Flat", color = InkMuted, fontSize = 13.sp)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            presetNameInput = if (!activePreset.equals("Custom", ignoreCase = true) &&
+                                customProfiles.any { it.name.equals(activePreset, ignoreCase = true) }
+                            ) activePreset else ""
+                            showSaveInput = true
+                        },
+                        modifier = Modifier.height(44.dp),
+                    ) {
+                        Text("Simpan Preset", fontSize = 12.sp, maxLines = 1)
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Tutup", color = Ink)
             }
         },
     )
