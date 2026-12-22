@@ -1,4 +1,4 @@
-//! Android JNI entrypoints for `id.uqi.ytmmobile.data.YtmCoreNative`.
+//! Android JNI entrypoints for `id.uqi.kyoku.data.YtmCoreNative`.
 
 use jni::JNIEnv;
 use jni::objects::{JClass, JString};
@@ -28,7 +28,7 @@ fn make_jstring(env: &mut JNIEnv, s: String) -> jstring {
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_id_uqi_ytmmobile_data_YtmCoreNative_coreVersion(
+pub extern "system" fn Java_id_uqi_kyoku_data_YtmCoreNative_coreVersion(
     mut env: JNIEnv,
     _class: JClass,
 ) -> jstring {
@@ -36,7 +36,7 @@ pub extern "system" fn Java_id_uqi_ytmmobile_data_YtmCoreNative_coreVersion(
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_id_uqi_ytmmobile_data_YtmCoreNative_extractVideoId(
+pub extern "system" fn Java_id_uqi_kyoku_data_YtmCoreNative_extractVideoId(
     mut env: JNIEnv,
     _class: JClass,
     input: JString,
@@ -47,7 +47,7 @@ pub extern "system" fn Java_id_uqi_ytmmobile_data_YtmCoreNative_extractVideoId(
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_id_uqi_ytmmobile_data_YtmCoreNative_budgetJson(
+pub extern "system" fn Java_id_uqi_kyoku_data_YtmCoreNative_budgetJson(
     mut env: JNIEnv,
     _class: JClass,
     profile: JString,
@@ -60,7 +60,7 @@ pub extern "system" fn Java_id_uqi_ytmmobile_data_YtmCoreNative_budgetJson(
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_id_uqi_ytmmobile_data_YtmCoreNative_playerRequestJson(
+pub extern "system" fn Java_id_uqi_kyoku_data_YtmCoreNative_playerRequestJson(
     mut env: JNIEnv,
     _class: JClass,
     video_id: JString,
@@ -80,7 +80,7 @@ pub extern "system" fn Java_id_uqi_ytmmobile_data_YtmCoreNative_playerRequestJso
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_id_uqi_ytmmobile_data_YtmCoreNative_pickAudioJson(
+pub extern "system" fn Java_id_uqi_kyoku_data_YtmCoreNative_pickAudioJson(
     mut env: JNIEnv,
     _class: JClass,
     player_response_json: JString,
@@ -100,7 +100,7 @@ pub extern "system" fn Java_id_uqi_ytmmobile_data_YtmCoreNative_pickAudioJson(
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_id_uqi_ytmmobile_data_YtmCoreNative_evaluateBluetoothJson(
+pub extern "system" fn Java_id_uqi_kyoku_data_YtmCoreNative_evaluateBluetoothJson(
     mut env: JNIEnv,
     _class: JClass,
     rules_json: JString,
@@ -119,7 +119,7 @@ pub extern "system" fn Java_id_uqi_ytmmobile_data_YtmCoreNative_evaluateBluetoot
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_id_uqi_ytmmobile_data_YtmCoreNative_searchSongsRequestJson(
+pub extern "system" fn Java_id_uqi_kyoku_data_YtmCoreNative_searchSongsRequestJson(
     mut env: JNIEnv,
     _class: JClass,
     query: JString,
@@ -131,7 +131,7 @@ pub extern "system" fn Java_id_uqi_ytmmobile_data_YtmCoreNative_searchSongsReque
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_id_uqi_ytmmobile_data_YtmCoreNative_searchPlaylistsRequestJson(
+pub extern "system" fn Java_id_uqi_kyoku_data_YtmCoreNative_searchPlaylistsRequestJson(
     mut env: JNIEnv,
     _class: JClass,
     query: JString,
@@ -143,7 +143,7 @@ pub extern "system" fn Java_id_uqi_ytmmobile_data_YtmCoreNative_searchPlaylistsR
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_id_uqi_ytmmobile_data_YtmCoreNative_browsePlaylistRequestJson(
+pub extern "system" fn Java_id_uqi_kyoku_data_YtmCoreNative_browsePlaylistRequestJson(
     mut env: JNIEnv,
     _class: JClass,
     browse_id: JString,
@@ -155,7 +155,7 @@ pub extern "system" fn Java_id_uqi_ytmmobile_data_YtmCoreNative_browsePlaylistRe
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_id_uqi_ytmmobile_data_YtmCoreNative_parseSearchSongsJson(
+pub extern "system" fn Java_id_uqi_kyoku_data_YtmCoreNative_parseSearchSongsJson(
     mut env: JNIEnv,
     _class: JClass,
     response_json: JString,
@@ -169,7 +169,7 @@ pub extern "system" fn Java_id_uqi_ytmmobile_data_YtmCoreNative_parseSearchSongs
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_id_uqi_ytmmobile_data_YtmCoreNative_parseSearchPlaylistsJson(
+pub extern "system" fn Java_id_uqi_kyoku_data_YtmCoreNative_parseSearchPlaylistsJson(
     mut env: JNIEnv,
     _class: JClass,
     response_json: JString,
@@ -183,7 +183,7 @@ pub extern "system" fn Java_id_uqi_ytmmobile_data_YtmCoreNative_parseSearchPlayl
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_id_uqi_ytmmobile_data_YtmCoreNative_parsePlaylistTracksJson(
+pub extern "system" fn Java_id_uqi_kyoku_data_YtmCoreNative_parsePlaylistTracksJson(
     mut env: JNIEnv,
     _class: JClass,
     response_json: JString,
@@ -197,7 +197,7 @@ pub extern "system" fn Java_id_uqi_ytmmobile_data_YtmCoreNative_parsePlaylistTra
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_id_uqi_ytmmobile_data_YtmCoreNative_pickLyricsJson(
+pub extern "system" fn Java_id_uqi_kyoku_data_YtmCoreNative_pickLyricsJson(
     mut env: JNIEnv,
     _class: JClass,
     lrclib_response_json: JString,
@@ -212,7 +212,7 @@ pub extern "system" fn Java_id_uqi_ytmmobile_data_YtmCoreNative_pickLyricsJson(
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_id_uqi_ytmmobile_data_YtmCoreNative_homeRequestJson(
+pub extern "system" fn Java_id_uqi_kyoku_data_YtmCoreNative_homeRequestJson(
     mut env: JNIEnv,
     _class: JClass,
     hl: JString,
@@ -229,7 +229,7 @@ pub extern "system" fn Java_id_uqi_ytmmobile_data_YtmCoreNative_homeRequestJson(
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_id_uqi_ytmmobile_data_YtmCoreNative_parseHomeShelvesJson(
+pub extern "system" fn Java_id_uqi_kyoku_data_YtmCoreNative_parseHomeShelvesJson(
     mut env: JNIEnv,
     _class: JClass,
     response_json: JString,
@@ -243,7 +243,7 @@ pub extern "system" fn Java_id_uqi_ytmmobile_data_YtmCoreNative_parseHomeShelves
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_id_uqi_ytmmobile_data_YtmCoreNative_exploreRequestJson(
+pub extern "system" fn Java_id_uqi_kyoku_data_YtmCoreNative_exploreRequestJson(
     mut env: JNIEnv,
     _class: JClass,
     hl: JString,
@@ -260,7 +260,7 @@ pub extern "system" fn Java_id_uqi_ytmmobile_data_YtmCoreNative_exploreRequestJs
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_id_uqi_ytmmobile_data_YtmCoreNative_homeMoreRequestJson(
+pub extern "system" fn Java_id_uqi_kyoku_data_YtmCoreNative_homeMoreRequestJson(
     mut env: JNIEnv,
     _class: JClass,
     continuation: JString,
@@ -280,7 +280,7 @@ pub extern "system" fn Java_id_uqi_ytmmobile_data_YtmCoreNative_homeMoreRequestJ
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_id_uqi_ytmmobile_data_YtmCoreNative_parseHomePageJson(
+pub extern "system" fn Java_id_uqi_kyoku_data_YtmCoreNative_parseHomePageJson(
     mut env: JNIEnv,
     _class: JClass,
     response_json: JString,
@@ -294,7 +294,7 @@ pub extern "system" fn Java_id_uqi_ytmmobile_data_YtmCoreNative_parseHomePageJso
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_id_uqi_ytmmobile_data_YtmCoreNative_parseHomeMorePageJson(
+pub extern "system" fn Java_id_uqi_kyoku_data_YtmCoreNative_parseHomeMorePageJson(
     mut env: JNIEnv,
     _class: JClass,
     response_json: JString,
@@ -308,7 +308,7 @@ pub extern "system" fn Java_id_uqi_ytmmobile_data_YtmCoreNative_parseHomeMorePag
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_id_uqi_ytmmobile_data_YtmCoreNative_searchMoreRequestJson(
+pub extern "system" fn Java_id_uqi_kyoku_data_YtmCoreNative_searchMoreRequestJson(
     mut env: JNIEnv,
     _class: JClass,
     continuation: JString,
@@ -320,7 +320,7 @@ pub extern "system" fn Java_id_uqi_ytmmobile_data_YtmCoreNative_searchMoreReques
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_id_uqi_ytmmobile_data_YtmCoreNative_parseSearchSongsPageJson(
+pub extern "system" fn Java_id_uqi_kyoku_data_YtmCoreNative_parseSearchSongsPageJson(
     mut env: JNIEnv,
     _class: JClass,
     response_json: JString,
@@ -334,7 +334,7 @@ pub extern "system" fn Java_id_uqi_ytmmobile_data_YtmCoreNative_parseSearchSongs
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_id_uqi_ytmmobile_data_YtmCoreNative_suggestionsRequestJson(
+pub extern "system" fn Java_id_uqi_kyoku_data_YtmCoreNative_suggestionsRequestJson(
     mut env: JNIEnv,
     _class: JClass,
     input: JString,
@@ -354,7 +354,7 @@ pub extern "system" fn Java_id_uqi_ytmmobile_data_YtmCoreNative_suggestionsReque
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_id_uqi_ytmmobile_data_YtmCoreNative_parseSuggestionsJson(
+pub extern "system" fn Java_id_uqi_kyoku_data_YtmCoreNative_parseSuggestionsJson(
     mut env: JNIEnv,
     _class: JClass,
     response_json: JString,
@@ -368,7 +368,7 @@ pub extern "system" fn Java_id_uqi_ytmmobile_data_YtmCoreNative_parseSuggestions
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_id_uqi_ytmmobile_data_YtmCoreNative_savedPlaylistsRequestJson(
+pub extern "system" fn Java_id_uqi_kyoku_data_YtmCoreNative_savedPlaylistsRequestJson(
     mut env: JNIEnv,
     _class: JClass,
     hl: JString,
@@ -385,7 +385,7 @@ pub extern "system" fn Java_id_uqi_ytmmobile_data_YtmCoreNative_savedPlaylistsRe
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_id_uqi_ytmmobile_data_YtmCoreNative_parseSavedPlaylistsJson(
+pub extern "system" fn Java_id_uqi_kyoku_data_YtmCoreNative_parseSavedPlaylistsJson(
     mut env: JNIEnv,
     _class: JClass,
     response_json: JString,
@@ -399,7 +399,7 @@ pub extern "system" fn Java_id_uqi_ytmmobile_data_YtmCoreNative_parseSavedPlayli
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_id_uqi_ytmmobile_data_YtmCoreNative_radioRequestJson(
+pub extern "system" fn Java_id_uqi_kyoku_data_YtmCoreNative_radioRequestJson(
     mut env: JNIEnv,
     _class: JClass,
     video_id: JString,
@@ -419,7 +419,7 @@ pub extern "system" fn Java_id_uqi_ytmmobile_data_YtmCoreNative_radioRequestJson
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_id_uqi_ytmmobile_data_YtmCoreNative_parseRadioTracksJson(
+pub extern "system" fn Java_id_uqi_kyoku_data_YtmCoreNative_parseRadioTracksJson(
     mut env: JNIEnv,
     _class: JClass,
     response_json: JString,
@@ -432,4 +432,87 @@ pub extern "system" fn Java_id_uqi_ytmmobile_data_YtmCoreNative_parseRadioTracks
         .unwrap_or_default();
     let json = serde_json::to_string(&out).unwrap_or_else(|_| "[]".into());
     make_jstring(&mut env, json)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_id_uqi_kyoku_data_YtmCoreNative_watchNextTabsRequestJson(
+    mut env: JNIEnv,
+    _class: JClass,
+    video_id: JString,
+    hl: JString,
+    gl: JString,
+) -> jstring {
+    let vid = read_jstring(&mut env, video_id);
+    let h = read_jstring(&mut env, hl);
+    let g = read_jstring(&mut env, gl);
+    let req = ytm_core::ytm::build_watch_next_tabs_request(
+        &vid,
+        if h.is_empty() { "id" } else { &h },
+        if g.is_empty() { "ID" } else { &g },
+    );
+    let json = serde_json::to_string(&req).unwrap_or_else(|_| "{}".into());
+    make_jstring(&mut env, json)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_id_uqi_kyoku_data_YtmCoreNative_parseLyricsBrowseId(
+    mut env: JNIEnv,
+    _class: JClass,
+    response_json: JString,
+) -> jstring {
+    let raw = read_jstring(&mut env, response_json);
+    let out = serde_json::from_str::<serde_json::Value>(&raw)
+        .ok()
+        .and_then(|v| ytm_core::ytm::parse_lyrics_browse_id(&v))
+        .unwrap_or_default();
+    make_jstring(&mut env, out)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_id_uqi_kyoku_data_YtmCoreNative_lyricsBrowseRequestJson(
+    mut env: JNIEnv,
+    _class: JClass,
+    browse_id: JString,
+    hl: JString,
+    gl: JString,
+) -> jstring {
+    let bid = read_jstring(&mut env, browse_id);
+    let h = read_jstring(&mut env, hl);
+    let g = read_jstring(&mut env, gl);
+    let req = ytm_core::ytm::build_lyrics_browse_request(
+        &bid,
+        if h.is_empty() { "id" } else { &h },
+        if g.is_empty() { "ID" } else { &g },
+    );
+    let json = serde_json::to_string(&req).unwrap_or_else(|_| "{}".into());
+    make_jstring(&mut env, json)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_id_uqi_kyoku_data_YtmCoreNative_parseYtmLyricsJson(
+    mut env: JNIEnv,
+    _class: JClass,
+    response_json: JString,
+) -> jstring {
+    let raw = read_jstring(&mut env, response_json);
+    let out = serde_json::from_str::<serde_json::Value>(&raw)
+        .ok()
+        .and_then(|v| ytm_core::ytm::parse_ytm_lyrics(&v))
+        .and_then(|l| serde_json::to_string(&l).ok())
+        .unwrap_or_default();
+    make_jstring(&mut env, out)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_id_uqi_kyoku_data_YtmCoreNative_extractHlsManifestUrl(
+    mut env: JNIEnv,
+    _class: JClass,
+    player_response_json: JString,
+) -> jstring {
+    let raw = read_jstring(&mut env, player_response_json);
+    let out = serde_json::from_str::<serde_json::Value>(&raw)
+        .ok()
+        .and_then(|v| innertube::extract_hls_manifest_url(&v))
+        .unwrap_or_default();
+    make_jstring(&mut env, out)
 }

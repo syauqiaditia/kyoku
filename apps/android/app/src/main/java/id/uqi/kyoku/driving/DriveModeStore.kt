@@ -1,12 +1,13 @@
-package id.uqi.ytmmobile.driving
+package id.uqi.kyoku.driving
 
 import android.content.Context
-import id.uqi.ytmmobile.data.BluetoothDeviceRule
-import id.uqi.ytmmobile.data.DataProfile
-import id.uqi.ytmmobile.data.LocalPlaylist
-import id.uqi.ytmmobile.data.LyricsData
-import id.uqi.ytmmobile.data.NowPlayingState
-import id.uqi.ytmmobile.data.TrackItem
+import id.uqi.kyoku.data.BluetoothDeviceRule
+import id.uqi.kyoku.data.DataProfile
+import id.uqi.kyoku.data.LocalPlaylist
+import id.uqi.kyoku.data.LyricsData
+import id.uqi.kyoku.data.NowPlayingState
+import id.uqi.kyoku.data.RepeatMode
+import id.uqi.kyoku.data.TrackItem
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -51,6 +52,21 @@ object DriveModeStore {
 
     private val _autoRadioEnabled = MutableStateFlow(true)
     val autoRadioEnabled: StateFlow<Boolean> = _autoRadioEnabled.asStateFlow()
+
+    private val _shuffleEnabled = MutableStateFlow(false)
+    val shuffleEnabled: StateFlow<Boolean> = _shuffleEnabled.asStateFlow()
+
+    private val _repeatMode = MutableStateFlow(RepeatMode.OFF)
+    val repeatMode: StateFlow<RepeatMode> = _repeatMode.asStateFlow()
+
+    private val _loudnessNormEnabled = MutableStateFlow(true)
+    val loudnessNormEnabled: StateFlow<Boolean> = _loudnessNormEnabled.asStateFlow()
+
+    private val _sleepTimerEndMs = MutableStateFlow(0L)
+    val sleepTimerEndMs: StateFlow<Long> = _sleepTimerEndMs.asStateFlow()
+
+    private val _sleepAfterCurrentTrack = MutableStateFlow(false)
+    val sleepAfterCurrentTrack: StateFlow<Boolean> = _sleepAfterCurrentTrack.asStateFlow()
 
     private val defaultRules: List<BluetoothDeviceRule> = listOf(
         BluetoothDeviceRule(nameContains = "Car"),
@@ -178,6 +194,22 @@ object DriveModeStore {
 
         _autoDriveEnabled.value = prefs.getBoolean("auto_drive_enabled", true)
         _autoRadioEnabled.value = prefs.getBoolean("auto_radio_enabled", true)
+        _shuffleEnabled.value = prefs.getBoolean("shuffle_enabled", false)
+        _repeatMode.value = runCatching {
+            RepeatMode.valueOf(prefs.getString("repeat_mode", RepeatMode.OFF.name) ?: RepeatMode.OFF.name)
+        }.getOrDefault(RepeatMode.OFF)
+        _loudnessNormEnabled.value = prefs.getBoolean("loudness_norm_enabled", true)
+        val savedSleepEnd = prefs.getLong("sleep_timer_end_ms", 0L)
+        if (savedSleepEnd > System.currentTimeMillis()) {
+            _sleepTimerEndMs.value = savedSleepEnd
+            _sleepAfterCurrentTrack.value = false
+        } else {
+            _sleepTimerEndMs.value = 0L
+            _sleepAfterCurrentTrack.value = prefs.getBoolean("sleep_after_track", false)
+            if (savedSleepEnd != 0L) {
+                prefs.edit().putLong("sleep_timer_end_ms", 0L).apply()
+            }
+        }
         if (prefs.contains("bt_rules")) {
             _btRules.value = decodeRules(prefs.getString("bt_rules", "[]") ?: "[]")
         } else {
@@ -199,6 +231,71 @@ object DriveModeStore {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit()
             .putBoolean("auto_radio_enabled", enabled)
+            .apply()
+    }
+
+    fun toggleShuffle(context: Context) {
+        val next = !_shuffleEnabled.value
+        _shuffleEnabled.value = next
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean("shuffle_enabled", next)
+            .apply()
+    }
+
+    fun cycleRepeatMode(context: Context) {
+        val next = when (_repeatMode.value) {
+            RepeatMode.OFF -> RepeatMode.ALL
+            RepeatMode.ALL -> RepeatMode.ONE
+            RepeatMode.ONE -> RepeatMode.OFF
+        }
+        _repeatMode.value = next
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .putString("repeat_mode", next.name)
+            .apply()
+    }
+
+    fun setLoudnessNormEnabled(context: Context, enabled: Boolean) {
+        _loudnessNormEnabled.value = enabled
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean("loudness_norm_enabled", enabled)
+            .apply()
+    }
+
+    fun setSleepTimerMinutes(context: Context, mins: Int) {
+        val endMs = if (mins <= 0) 0L else System.currentTimeMillis() + mins * 60_000L
+        _sleepAfterCurrentTrack.value = false
+        _sleepTimerEndMs.value = endMs
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .putLong("sleep_timer_end_ms", endMs)
+            .putBoolean("sleep_after_track", false)
+            .apply()
+    }
+
+    fun setSleepAfterTrack(context: Context, enabled: Boolean) {
+        _sleepTimerEndMs.value = 0L
+        _sleepAfterCurrentTrack.value = enabled
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .putLong("sleep_timer_end_ms", 0L)
+            .putBoolean("sleep_after_track", enabled)
+            .apply()
+    }
+
+    fun clearSleepTimer() {
+        _sleepTimerEndMs.value = 0L
+        _sleepAfterCurrentTrack.value = false
+    }
+
+    fun clearSleepTimer(context: Context) {
+        clearSleepTimer()
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .putLong("sleep_timer_end_ms", 0L)
+            .putBoolean("sleep_after_track", false)
             .apply()
     }
 

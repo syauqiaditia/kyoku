@@ -1,5 +1,5 @@
 # Keep all Rust JNI native entrypoints intact under R8 minification.
--keep class id.uqi.ytmmobile.data.YtmCoreNative { *; }
+-keep class id.uqi.kyoku.data.YtmCoreNative { *; }
 -keepclasseswithmembernames class * {
     native <methods>;
 }

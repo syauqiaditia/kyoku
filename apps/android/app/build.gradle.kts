@@ -13,11 +13,11 @@ val keystoreProps = Properties().apply {
 val hasReleaseKey = keystoreProps.getProperty("storeFile")?.isNotBlank() == true
 
 android {
-    namespace = "id.uqi.ytmmobile"
+    namespace = "id.uqi.kyoku"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "id.uqi.ytmmobile"
+        applicationId = "id.uqi.kyoku"
         minSdk = 26
         targetSdk = 35
         versionCode = 1
@@ -77,5 +77,6 @@ dependencies {
 
     // Media3 gives native background audio, lock-screen controls, notification bar, and BT buttons.
     implementation("androidx.media3:media3-exoplayer:1.6.1")
+    implementation("androidx.media3:media3-exoplayer-hls:1.6.1")
     implementation("androidx.media3:media3-session:1.6.1")
 }

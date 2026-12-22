@@ -1,7 +1,8 @@
-package id.uqi.ytmmobile.playback
+package id.uqi.kyoku.playback
 
 import android.content.Context
 import android.content.Intent
+import android.media.audiofx.LoudnessEnhancer
 import android.net.Uri
 import android.util.Log
 import androidx.annotation.OptIn
@@ -11,25 +12,34 @@ import androidx.media3.common.C
 import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
-import id.uqi.ytmmobile.data.DataProfile
-import id.uqi.ytmmobile.data.InnertubeClient
-import id.uqi.ytmmobile.driving.DriveModeStore
+import id.uqi.kyoku.data.DataProfile
+import id.uqi.kyoku.data.InnertubeClient
+import id.uqi.kyoku.data.LyricsCache
+import id.uqi.kyoku.data.RepeatMode
+import id.uqi.kyoku.driving.DriveModeStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
+import kotlin.random.Random
 
 /**
  * Persistent-cache Media3 playback service.
@@ -45,20 +55,31 @@ class PlaybackService : MediaSessionService() {
     private var prefetchJob: Job? = null
     private var radioJob: Job? = null
     private var monitorJob: Job? = null
+    private var sleepJob: Job? = null
+    private var loudnessJob: Job? = null
     private var prefetchedForIndex = -1
     private var radioRequestedForTrackId = ""
+    private var currentLoudnessDb: Double? = null
+    private var currentHlsUrl: String? = null
+    private var currentMediaItem: MediaItem? = null
+    private var triedHlsFallback = false
+    private var loudnessEnhancer: LoudnessEnhancer? = null
+    private var loudnessSessionId = C.AUDIO_SESSION_ID_UNSET
     private var mediaSession: MediaSession? = null
     private lateinit var exoPlayer: ExoPlayer
     private lateinit var httpFactory: DefaultHttpDataSource.Factory
+    private lateinit var cacheFactory: DataSource.Factory
 
     override fun onCreate() {
         super.onCreate()
+        DriveModeStore.ensureLoaded(this)
+        OfflineDownloadManager.ensureLoaded(this)
         httpFactory = DefaultHttpDataSource.Factory()
             .setAllowCrossProtocolRedirects(true)
             .setConnectTimeoutMs(6000)
             .setReadTimeoutMs(9000)
 
-        val cacheFactory = AudioCacheManager.dataSourceFactory(this, httpFactory)
+        cacheFactory = OfflineDownloadManager.buildDataSourceFactory(this, httpFactory)
 
         // Larger audio buffer in memory so short network drops never stutter playback.
         val loadControl = DefaultLoadControl.Builder()
@@ -84,6 +105,11 @@ class PlaybackService : MediaSessionService() {
             .build()
 
         exoPlayer.addListener(object : Player.Listener {
+            override fun onAudioSessionIdChanged(audioSessionId: Int) {
+                attachLoudnessEnhancer(audioSessionId)
+                applyLoudnessGain()
+            }
+
             override fun onPlaybackStateChanged(state: Int) {
                 DriveModeStore.updateNowPlaying {
                     it.copy(
@@ -92,7 +118,7 @@ class PlaybackService : MediaSessionService() {
                     )
                 }
                 if (state == Player.STATE_ENDED) {
-                    skipQueue(1)
+                    handleTrackEnded()
                 }
             }
 
@@ -105,7 +131,54 @@ class PlaybackService : MediaSessionService() {
                 }
                 if (isPlaying) startPrebufferMonitor() else monitorJob?.cancel()
             }
+
+            override fun onPlayerError(error: PlaybackException) {
+                val hlsUrl = currentHlsUrl
+                val baseItem = currentMediaItem
+                if (!triedHlsFallback && !hlsUrl.isNullOrBlank() && baseItem != null) {
+                    triedHlsFallback = true
+                    Log.w(TAG, "progressive failed, falling back to HLS: ${error.errorCodeName}")
+                    DriveModeStore.updateNowPlaying {
+                        it.copy(isBuffering = true, streamInfo = "Beralih ke stream HLS...")
+                    }
+                    val hlsItem = baseItem.buildUpon().setUri(hlsUrl).build()
+                    exoPlayer.setMediaSource(buildMediaSource(hlsItem, hlsUrl))
+                    exoPlayer.prepare()
+                    exoPlayer.play()
+                    return
+                }
+                DriveModeStore.updateNowPlaying {
+                    it.copy(
+                        isBuffering = false,
+                        isPlaying = false,
+                        streamInfo = error.message ?: "Gagal memutar stream",
+                    )
+                }
+            }
         })
+
+        attachLoudnessEnhancer(exoPlayer.audioSessionId)
+        loudnessJob = serviceScope.launch {
+            DriveModeStore.loudnessNormEnabled.collect {
+                launch(Dispatchers.Main) { applyLoudnessGain() }
+            }
+        }
+        sleepJob = serviceScope.launch {
+            DriveModeStore.sleepTimerEndMs.collectLatest { endMs ->
+                if (endMs <= 0L) return@collectLatest
+                while (isActive) {
+                    val remaining = endMs - System.currentTimeMillis()
+                    if (remaining <= 0L) {
+                        DriveModeStore.clearSleepTimer(this@PlaybackService)
+                        launch(Dispatchers.Main) {
+                            exoPlayer.pause()
+                        }
+                        break
+                    }
+                    delay(remaining.coerceAtMost(1_000L))
+                }
+            }
+        }
 
         // Wrap ExoPlayer so lock screen, notification bar, and Bluetooth always see Next/Prev.
         val sessionPlayer = object : ForwardingPlayer(exoPlayer) {
@@ -154,16 +227,91 @@ class PlaybackService : MediaSessionService() {
         return super.onStartCommand(intent, flags, startId)
     }
 
+    private fun attachLoudnessEnhancer(audioSessionId: Int) {
+        if (audioSessionId == C.AUDIO_SESSION_ID_UNSET || audioSessionId == 0) return
+        if (audioSessionId == loudnessSessionId && loudnessEnhancer != null) return
+        runCatching { loudnessEnhancer?.release() }
+        loudnessEnhancer = runCatching {
+            LoudnessEnhancer(audioSessionId).also {
+                loudnessSessionId = audioSessionId
+            }
+        }.getOrNull()
+    }
+
+    private fun applyLoudnessGain() {
+        val enhancer = loudnessEnhancer ?: return
+        val enabled = DriveModeStore.loudnessNormEnabled.value
+        val loudnessDb = currentLoudnessDb
+        runCatching {
+            if (!enabled || loudnessDb == null) {
+                enhancer.setTargetGain(0)
+                enhancer.enabled = false
+                return@runCatching
+            }
+            // ytm-core returns loudness_db relative to -14.0 LUFS (+ louder, - quieter); LoudnessEnhancer only boosts cleanly.
+            val gainMb = (-loudnessDb * 100.0).roundToInt().coerceIn(0, 1200)
+            enhancer.setTargetGain(gainMb)
+            enhancer.enabled = gainMb > 0
+        }
+    }
+
+    private fun buildMediaSource(item: MediaItem, url: String): MediaSource =
+        if (url.contains(".m3u8", ignoreCase = true)) {
+            HlsMediaSource.Factory(httpFactory).createMediaSource(item)
+        } else {
+            DefaultMediaSourceFactory(cacheFactory).createMediaSource(item)
+        }
+
+    private fun handleTrackEnded() {
+        if (DriveModeStore.sleepAfterCurrentTrack.value) {
+            DriveModeStore.clearSleepTimer(this)
+            exoPlayer.pause()
+            exoPlayer.seekTo(0L)
+            return
+        }
+        val queue = DriveModeStore.queue.value
+        val cur = DriveModeStore.currentIndex.value
+        if (queue.isEmpty()) return
+        when (DriveModeStore.repeatMode.value) {
+            RepeatMode.ONE -> {
+                exoPlayer.seekTo(0L)
+                exoPlayer.play()
+            }
+            RepeatMode.ALL -> {
+                skipQueue(1)
+            }
+            RepeatMode.OFF -> {
+                if (DriveModeStore.shuffleEnabled.value && queue.size > 1) {
+                    skipQueue(1)
+                } else if (cur + 1 in queue.indices) {
+                    playQueueIndex(cur + 1)
+                } else if (DriveModeStore.autoRadioEnabled.value) {
+                    val seed = queue.getOrNull(cur) ?: queue.last()
+                    fetchRadioAndContinue(seed.videoId, cur)
+                } else {
+                    exoPlayer.pause()
+                    exoPlayer.seekTo(0L)
+                }
+            }
+        }
+    }
+
     private fun skipQueue(delta: Int) {
         val queue = DriveModeStore.queue.value
         val cur = DriveModeStore.currentIndex.value
         Log.d(TAG, "skipQueue delta=$delta cur=$cur size=${queue.size}")
         if (queue.isEmpty()) return
+        if (delta > 0 && DriveModeStore.shuffleEnabled.value && queue.size > 1) {
+            val pick = Random.nextInt(queue.size - 1)
+            val next = if (pick >= cur) pick + 1 else pick
+            playQueueIndex(next)
+            return
+        }
         if (cur + delta in queue.indices) {
             playQueueIndex(cur + delta)
             return
         }
-        if (delta > 0 && DriveModeStore.autoRadioEnabled.value) {
+        if (delta > 0 && DriveModeStore.autoRadioEnabled.value && DriveModeStore.repeatMode.value != RepeatMode.ALL) {
             val seed = queue.getOrNull(cur) ?: queue.last()
             fetchRadioAndContinue(seed.videoId, cur)
             return
@@ -269,8 +417,13 @@ class PlaybackService : MediaSessionService() {
         resolveJob?.cancel()
         prefetchJob?.cancel()
         prefetchedForIndex = -1
+        currentLoudnessDb = null
+        currentHlsUrl = null
+        currentMediaItem = null
+        triedHlsFallback = false
 
-        val alreadyCached = AudioCacheManager.cachedBytes(this, track.videoId) > 256_000L
+        val isPinned = OfflineDownloadManager.isPinned(track.videoId)
+        val alreadyCached = isPinned || AudioCacheManager.cachedBytes(this, track.videoId) > 256_000L
         DriveModeStore.setCurrentIndex(index)
         DriveModeStore.setLyrics(null)
         DriveModeStore.resetLyricOffset()
@@ -285,7 +438,11 @@ class PlaybackService : MediaSessionService() {
                 isPlaying = true,
                 positionMs = 0L,
                 durationMs = 0L,
-                streamInfo = if (alreadyCached) "Memutar dari cache..." else "Menyiapkan audio...",
+                streamInfo = when {
+                    isPinned -> "Memutar offline..."
+                    alreadyCached -> "Memutar dari cache..."
+                    else -> "Menyiapkan audio..."
+                },
             )
         }
 
@@ -299,8 +456,13 @@ class PlaybackService : MediaSessionService() {
             )
             audioResult.onSuccess { audio ->
                 val codec = if (audio.opus) "Opus" else "AAC"
-                val cachedNow = AudioCacheManager.cachedBytes(this@PlaybackService, audio.videoId) > 256_000L
-                val info = if (cachedNow) "$codec ${audio.kbps} kbps • Cache" else "$codec ${audio.kbps} kbps"
+                val isPinnedNow = OfflineDownloadManager.isPinned(audio.videoId)
+                val cachedNow = isPinnedNow || AudioCacheManager.cachedBytes(this@PlaybackService, audio.videoId) > 256_000L
+                val info = when {
+                    isPinnedNow -> "$codec ${audio.kbps} kbps • Offline"
+                    cachedNow -> "$codec ${audio.kbps} kbps • Cache"
+                    else -> "$codec ${audio.kbps} kbps"
+                }
                 DriveModeStore.updateNowPlaying {
                     it.copy(
                         trackId = audio.videoId,
@@ -309,10 +471,16 @@ class PlaybackService : MediaSessionService() {
                         artworkUrl = audio.artworkUrl,
                         isFromCache = cachedNow,
                         streamInfo = info,
+                        loudnessDb = audio.loudnessDb,
+                        hlsUrl = audio.hlsUrl,
                     )
                 }
                 launch(Dispatchers.Main) {
                     if (DriveModeStore.currentIndex.value != index) return@launch
+                    currentLoudnessDb = audio.loudnessDb
+                    currentHlsUrl = audio.hlsUrl
+                    triedHlsFallback = false
+                    applyLoudnessGain()
                     if (audio.userAgent.isNotBlank()) {
                         httpFactory.setUserAgent(audio.userAgent)
                     }
@@ -331,17 +499,70 @@ class PlaybackService : MediaSessionService() {
                         .setUri(audio.url)
                         .setMediaMetadata(meta)
                         .build()
-                    exoPlayer.setMediaItem(item)
+                    currentMediaItem = item
+                    exoPlayer.setMediaSource(buildMediaSource(item, audio.url))
                     exoPlayer.prepare()
                     exoPlayer.play()
                     startPrebufferMonitor()
                 }
 
-                val lyrics = InnertubeClient.fetchLyrics(audio.title, audio.artist).getOrNull()
+                val lyrics = InnertubeClient.fetchLyrics(
+                    context = this@PlaybackService,
+                    videoId = audio.videoId,
+                    title = audio.title,
+                    artist = audio.artist,
+                ).getOrNull()
                 if (DriveModeStore.nowPlaying.value.trackId == audio.videoId) {
                     DriveModeStore.setLyrics(lyrics)
                 }
             }.onFailure { err ->
+                val hasOffline = OfflineDownloadManager.isPinned(track.videoId) &&
+                    runCatching {
+                        OfflineDownloadManager.getOfflineCache(this@PlaybackService)
+                            .getCachedSpans(track.videoId)
+                            .isNotEmpty()
+                    }.getOrDefault(false)
+                if (hasOffline) {
+                    val offlineLyrics = LyricsCache.get(this@PlaybackService, track.videoId)
+                    DriveModeStore.updateNowPlaying {
+                        it.copy(
+                            trackId = track.videoId,
+                            title = track.title,
+                            artist = track.artist,
+                            artworkUrl = track.thumbnailUrl,
+                            isFromCache = true,
+                            streamInfo = "Offline",
+                        )
+                    }
+                    DriveModeStore.setLyrics(offlineLyrics)
+                    launch(Dispatchers.Main) {
+                        if (DriveModeStore.currentIndex.value != index) return@launch
+                        currentLoudnessDb = null
+                        currentHlsUrl = null
+                        triedHlsFallback = true
+                        applyLoudnessGain()
+                        val meta = MediaMetadata.Builder()
+                            .setTitle(track.title)
+                            .setArtist(track.artist)
+                            .apply {
+                                if (!track.thumbnailUrl.isNullOrBlank()) {
+                                    setArtworkUri(Uri.parse(track.thumbnailUrl))
+                                }
+                            }
+                            .build()
+                        val item = MediaItem.Builder()
+                            .setMediaId(track.videoId)
+                            .setCustomCacheKey(track.videoId)
+                            .setUri("https://offline.invalid/${track.videoId}")
+                            .setMediaMetadata(meta)
+                            .build()
+                        currentMediaItem = item
+                        exoPlayer.setMediaSource(DefaultMediaSourceFactory(cacheFactory).createMediaSource(item))
+                        exoPlayer.prepare()
+                        exoPlayer.play()
+                    }
+                    return@onFailure
+                }
                 DriveModeStore.updateNowPlaying {
                     it.copy(
                         isBuffering = false,
@@ -361,6 +582,11 @@ class PlaybackService : MediaSessionService() {
         prefetchJob?.cancel()
         radioJob?.cancel()
         monitorJob?.cancel()
+        sleepJob?.cancel()
+        loudnessJob?.cancel()
+        runCatching { loudnessEnhancer?.release() }
+        loudnessEnhancer = null
+        loudnessSessionId = C.AUDIO_SESSION_ID_UNSET
         serviceScope.cancel()
         mediaSession?.run {
             exoPlayer.release()
@@ -372,11 +598,11 @@ class PlaybackService : MediaSessionService() {
 
     companion object {
         private const val TAG = "YtmPlayback"
-        const val ACTION_PLAY = "id.uqi.ytmmobile.action.PLAY"
-        const val ACTION_PAUSE = "id.uqi.ytmmobile.action.PAUSE"
-        const val ACTION_NEXT = "id.uqi.ytmmobile.action.NEXT"
-        const val ACTION_PREV = "id.uqi.ytmmobile.action.PREV"
-        const val ACTION_PLAY_INDEX = "id.uqi.ytmmobile.action.PLAY_INDEX"
+        const val ACTION_PLAY = "id.uqi.kyoku.action.PLAY"
+        const val ACTION_PAUSE = "id.uqi.kyoku.action.PAUSE"
+        const val ACTION_NEXT = "id.uqi.kyoku.action.NEXT"
+        const val ACTION_PREV = "id.uqi.kyoku.action.PREV"
+        const val ACTION_PLAY_INDEX = "id.uqi.kyoku.action.PLAY_INDEX"
         private const val EXTRA_INDEX = "extra_index"
 
         fun sendAction(context: Context, action: String) {

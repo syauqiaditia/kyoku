@@ -691,32 +691,89 @@ pub fn parse_saved_playlists(resp: &Value) -> Vec<PlaylistCard> {
     out
 }
 
-/// Builds a YouTube Music `/next` radio request (`RDAMVM<video_id>`) for Up Next Radio.
-pub fn build_radio_request(video_id: &str, hl: &str, gl: &str) -> WebRequest {
+fn web_request_loc(endpoint: &str, mut payload: Value, hl: &str, gl: &str) -> WebRequest {
+    payload["context"] = json!({
+        "client": {
+            "clientName": "WEB_REMIX",
+            "clientVersion": WEB_REMIX_VERSION,
+            "hl": hl,
+            "gl": gl,
+        }
+    });
     WebRequest {
-        url: format!("{YTM_ORIGIN}/youtubei/v1/next?prettyPrint=false"),
+        url: format!("{YTM_ORIGIN}/youtubei/v1/{endpoint}?prettyPrint=false"),
         headers: vec![
             ("Content-Type".into(), "application/json".into()),
             ("Origin".into(), YTM_ORIGIN.into()),
             ("Referer".into(), format!("{YTM_ORIGIN}/")),
             ("User-Agent".into(), WEB_REMIX_UA.into()),
         ],
-        body: json!({
-            "context": {
-                "client": {
-                    "clientName": "WEB_REMIX",
-                    "clientVersion": WEB_REMIX_VERSION,
-                    "hl": hl,
-                    "gl": gl,
-                }
-            },
+        body: payload,
+    }
+}
+
+/// Builds a YouTube Music `/next` radio request (`RDAMVM<video_id>`) for Up Next Radio.
+pub fn build_radio_request(video_id: &str, hl: &str, gl: &str) -> WebRequest {
+    web_request_loc(
+        "next",
+        json!({
             "playlistId": format!("RDAMVM{video_id}"),
             "params": "wAEB8gECeAE%3D",
             "enablePersistentPlaylistPanel": true,
             "isAudioOnly": true,
             "tunerSettingValue": "AUTOMIX_SETTING_NORMAL",
         }),
+        hl,
+        gl,
+    )
+}
+
+/// Builds a `/next` request for a track to inspect its watch tabs (e.g. Lyrics `MPLY…`).
+pub fn build_watch_next_tabs_request(video_id: &str, hl: &str, gl: &str) -> WebRequest {
+    web_request_loc("next", json!({ "videoId": video_id }), hl, gl)
+}
+
+/// Extracts the `MPLY…` Lyrics tab `browseId` from a `/next` response.
+pub fn parse_lyrics_browse_id(next_resp: &Value) -> Option<String> {
+    let tabs = next_resp["contents"]["singleColumnMusicWatchNextResultsRenderer"]["tabbedRenderer"]
+        ["watchNextTabbedResultsRenderer"]["tabs"]
+        .as_array()?;
+    tabs.iter()
+        .filter_map(|t| t["tabRenderer"]["endpoint"]["browseEndpoint"]["browseId"].as_str())
+        .find(|id| id.starts_with("MPLY"))
+        .map(str::to_owned)
+}
+
+/// Builds a `/browse` request for a lyrics `browseId` (typically `MPLY…`).
+pub fn build_lyrics_browse_request(browse_id: &str, hl: &str, gl: &str) -> WebRequest {
+    web_request_loc("browse", json!({ "browseId": browse_id }), hl, gl)
+}
+
+/// Parses plain-text YTM lyrics (`musicDescriptionShelfRenderer`) into unsynced `ParsedLyrics`.
+pub fn parse_ytm_lyrics(browse_resp: &Value) -> Option<crate::lyrics::ParsedLyrics> {
+    let sections = browse_resp["contents"]["sectionListRenderer"]["contents"].as_array()?;
+    let raw: String = sections
+        .iter()
+        .filter_map(|s| s["musicDescriptionShelfRenderer"]["description"]["runs"].as_array())
+        .flatten()
+        .filter_map(|r| r["text"].as_str())
+        .collect();
+    let lines: Vec<crate::lyrics::LyricLine> = raw
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .map(|l| crate::lyrics::LyricLine {
+            time_ms: None,
+            text: l.to_owned(),
+        })
+        .collect();
+    if lines.is_empty() {
+        return None;
     }
+    Some(crate::lyrics::ParsedLyrics {
+        synced: false,
+        lines,
+    })
 }
 
 fn panel_thumb(r: &Value) -> Option<String> {
@@ -999,5 +1056,49 @@ mod tests {
         assert_eq!(tracks[0].video_id, "NEXT_AUDIO");
         assert_eq!(tracks[0].artist, "For Revenge");
         assert_eq!(tracks[0].thumbnail_url.as_deref(), Some("https://img/big.jpg"));
+    }
+
+    #[test]
+    fn ytm_lyrics_requests_and_parsers_work() {
+        let next_req = build_watch_next_tabs_request("VID_LYR", "id", "ID");
+        assert!(next_req.url.ends_with("/youtubei/v1/next?prettyPrint=false"));
+        assert_eq!(next_req.body["videoId"], "VID_LYR");
+        assert_eq!(next_req.body["context"]["client"]["hl"], "id");
+
+        let next_resp = json!({
+            "contents": {"singleColumnMusicWatchNextResultsRenderer": {"tabbedRenderer": {"watchNextTabbedResultsRenderer": {"tabs": [
+                {"tabRenderer": {"title": "Up next"}},
+                {"tabRenderer": {"title": "Lirik", "endpoint": {"browseEndpoint": {"browseId": "MPLYt_abc123"}}}},
+                {"tabRenderer": {"title": "Related", "endpoint": {"browseEndpoint": {"browseId": "MPTR_xyz"}}}}
+            ]}}}}
+        });
+        let browse_id = parse_lyrics_browse_id(&next_resp).expect("MPLY id");
+        assert_eq!(browse_id, "MPLYt_abc123");
+
+        let browse_req = build_lyrics_browse_request(&browse_id, "id", "ID");
+        assert!(browse_req.url.ends_with("/youtubei/v1/browse?prettyPrint=false"));
+        assert_eq!(browse_req.body["browseId"], "MPLYt_abc123");
+
+        let browse_resp = json!({
+            "contents": {"sectionListRenderer": {"contents": [
+                {"musicDescriptionShelfRenderer": {
+                    "description": {"runs": [
+                        {"text": "  Baris pertama  \n\nBaris kedua\n"},
+                        {"text": "   \nBaris ketiga  "}
+                    ]}
+                }}
+            ]}}
+        });
+        let parsed = parse_ytm_lyrics(&browse_resp).expect("parsed lyrics");
+        assert!(!parsed.synced);
+        assert_eq!(parsed.lines.len(), 3);
+        assert_eq!(parsed.lines[0].time_ms, None);
+        assert_eq!(parsed.lines[0].text, "Baris pertama");
+        assert_eq!(parsed.lines[2].text, "Baris ketiga");
+
+        let empty_resp = json!({"contents": {"sectionListRenderer": {"contents": [
+            {"musicDescriptionShelfRenderer": {"description": {"runs": [{"text": "   \n\n  "}]}}}
+        ]}}});
+        assert!(parse_ytm_lyrics(&empty_resp).is_none());
     }
 }

@@ -1,4 +1,4 @@
-package id.uqi.ytmmobile.data
+package id.uqi.kyoku.data
 
 import android.content.Context
 import android.net.ConnectivityManager
@@ -23,6 +23,8 @@ data class ResolvedAudio(
     val kbps: Int,
     val opus: Boolean,
     val artworkUrl: String? = null,
+    val loudnessDb: Double? = null,
+    val hlsUrl: String? = null,
 )
 
 private data class CachedAudio(
@@ -237,6 +239,50 @@ object InnertubeClient {
         parseTrackItems(YtmCoreNative.parseRadioTracksJson(body, videoId))
     }
 
+    fun fetchLyrics(
+        context: Context,
+        videoId: String,
+        title: String,
+        artist: String,
+    ): Result<LyricsData?> = runCatching {
+        LyricsCache.get(context, videoId)?.let { return@runCatching it }
+
+        val fromLrcLib = fetchLyrics(title, artist).getOrNull()
+        val resolved = fromLrcLib ?: fetchYtmNativeLyrics(videoId).getOrNull()
+        if (resolved != null && resolved.lines.isNotEmpty()) {
+            LyricsCache.put(context, videoId, resolved)
+        }
+        resolved
+    }
+
+    private fun fetchYtmNativeLyrics(videoId: String): Result<LyricsData?> = runCatching {
+        if (videoId.isBlank()) return@runCatching null
+        val nextBody = executePostSpec(YtmCoreNative.watchNextTabsRequestJson(videoId, "id", "ID"))
+        val browseId = YtmCoreNative.parseLyricsBrowseId(nextBody)
+        if (browseId.isBlank()) return@runCatching null
+        val browseBody = executePostSpec(YtmCoreNative.lyricsBrowseRequestJson(browseId, "id", "ID"))
+        val parsed = YtmCoreNative.parseYtmLyricsJson(browseBody)
+        if (parsed.isBlank()) return@runCatching null
+        parseLyricsPayload(parsed)
+    }
+
+    private fun parseLyricsPayload(pickedRaw: String): LyricsData {
+        val obj = JSONObject(pickedRaw)
+        val arr = obj.getJSONArray("lines")
+        val lines = buildList(arr.length()) {
+            for (i in 0 until arr.length()) {
+                val l = arr.getJSONObject(i)
+                add(
+                    LyricLine(
+                        timeMs = if (l.isNull("time_ms")) null else l.getLong("time_ms"),
+                        text = l.getString("text"),
+                    ),
+                )
+            }
+        }
+        return LyricsData(synced = obj.optBoolean("synced"), lines = lines)
+    }
+
     fun fetchLyrics(title: String, artist: String): Result<LyricsData?> = runCatching {
         val cleanTitle = URLEncoder.encode(title.trim(), "UTF-8")
         val cleanArtist = URLEncoder.encode(artist.replace(Regex("\\s*-\\s*Topic$", RegexOption.IGNORE_CASE), "").trim(), "UTF-8")
@@ -259,20 +305,7 @@ object InnertubeClient {
 
         val pickedRaw = YtmCoreNative.pickLyricsJson(body)
         if (pickedRaw.isBlank()) return@runCatching null
-        val obj = JSONObject(pickedRaw)
-        val arr = obj.getJSONArray("lines")
-        val lines = buildList(arr.length()) {
-            for (i in 0 until arr.length()) {
-                val l = arr.getJSONObject(i)
-                add(
-                    LyricLine(
-                        timeMs = if (l.isNull("time_ms")) null else l.getLong("time_ms"),
-                        text = l.getString("text"),
-                    ),
-                )
-            }
-        }
-        LyricsData(synced = obj.optBoolean("synced"), lines = lines)
+        parseLyricsPayload(pickedRaw)
     }
 
     fun resolveAudio(
@@ -307,7 +340,8 @@ object InnertubeClient {
         require(pickedJson.isNotBlank()) { "Tidak ada stream audio yang cocok ditemukan." }
 
         val picked = JSONObject(pickedJson)
-        val details = JSONObject(playerJson).optJSONObject("videoDetails")
+        val playerObj = JSONObject(playerJson)
+        val details = playerObj.optJSONObject("videoDetails")
         val title = details?.optString("title").orEmpty().ifBlank { videoId }
         val artist = details?.optString("author").orEmpty().replace(Regex("\\s*-\\s*Topic$", RegexOption.IGNORE_CASE), "").trim().ifBlank { "YouTube Music" }
         val thumbs = details?.optJSONObject("thumbnail")?.optJSONArray("thumbnails")
@@ -317,6 +351,15 @@ object InnertubeClient {
             fallbackArtwork
         }
         val bps = picked.optLong("bitrate_bps", 0L)
+        val loudnessDb = if (picked.isNull("loudness_db")) {
+            null
+        } else {
+            picked.optDouble("loudness_db").takeIf { it.isFinite() }
+        }
+        val hlsUrl = playerObj.optJSONObject("streamingData")
+            ?.optString("hlsManifestUrl")
+            ?.ifBlank { null }
+            ?: YtmCoreNative.extractHlsManifestUrl(playerJson).ifBlank { null }
 
         val resolved = ResolvedAudio(
             videoId = videoId,
@@ -328,6 +371,8 @@ object InnertubeClient {
             kbps = (bps / 1000L).toInt(),
             opus = picked.optBoolean("opus"),
             artworkUrl = bestThumb,
+            loudnessDb = loudnessDb,
+            hlsUrl = hlsUrl,
         )
 
         if (streamCache.size >= MAX_CACHE_ENTRIES) {

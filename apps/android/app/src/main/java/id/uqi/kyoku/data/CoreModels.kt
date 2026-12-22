@@ -1,4 +1,4 @@
-package id.uqi.ytmmobile.data
+package id.uqi.kyoku.data
 
 import org.json.JSONArray
 import org.json.JSONObject
@@ -7,6 +7,12 @@ enum class DataProfile(val id: String, val label: String, val maxKbps: Int) {
     SAVER("saver", "Hemat", 96),
     BALANCED("balanced", "Seimbang", 128),
     HIGH("high", "Tinggi", 160),
+}
+
+enum class RepeatMode {
+    OFF,
+    ALL,
+    ONE,
 }
 
 data class TrackItem(
@@ -79,6 +85,8 @@ data class NowPlayingState(
     val isFromCache: Boolean = false,
     val positionMs: Long = 0L,
     val durationMs: Long = 0L,
+    val loudnessDb: Double? = null,
+    val hlsUrl: String? = null,
 )
 
 data class HomePage(
