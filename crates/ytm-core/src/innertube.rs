@@ -140,10 +140,15 @@ pub fn format_loudness(resp: &Value, format: &Value) -> Option<f32> {
         .map(|v| v as f32)
         .or_else(|| {
             let a = &resp["playerConfig"]["audioConfig"];
-            let track = a["trackAbsoluteLoudnessLkfs"]
+            a["loudnessDb"]
                 .as_f64()
-                .or_else(|| a["perceptualLoudnessDb"].as_f64())?;
-            Some((track - a["loudnessTargetLkfs"].as_f64().unwrap_or(-14.0)) as f32)
+                .map(|v| v as f32)
+                .or_else(|| {
+                    let track = a["trackAbsoluteLoudnessLkfs"]
+                        .as_f64()
+                        .or_else(|| a["perceptualLoudnessDb"].as_f64())?;
+                    Some((track - a["loudnessTargetLkfs"].as_f64().unwrap_or(-14.0)) as f32)
+                })
         })
 }
 
@@ -207,6 +212,15 @@ pub fn pick_audio_for_profile(
             user_agent: ua.to_owned(),
         })
     })
+}
+
+/// Extracts `streamingData.hlsManifestUrl` for HLS audio fallback (e.g. `itag` 234).
+pub fn extract_hls_manifest_url(resp: &Value) -> Option<String> {
+    resp["streamingData"]["hlsManifestUrl"]
+        .as_str()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
 }
 
 /// Extracts the audio playlist URI (default group `234`, AAC-LC) from an HLS master playlist.
@@ -402,5 +416,35 @@ mod tests {
             Some("dQw4w9WgXcQ")
         );
         assert_eq!(extract_video_id("not-a-valid-url"), None);
+    }
+
+    #[test]
+    fn audio_config_loudness_db_and_hls_manifest_url_are_extracted() {
+        let resp = json!({
+            "playerConfig": {
+                "audioConfig": {
+                    "loudnessDb": -3.25
+                }
+            },
+            "streamingData": {
+                "hlsManifestUrl": "https://manifest.googlevideo.com/api/manifest/hls_variant/example.m3u8",
+                "adaptiveFormats": [
+                    {
+                        "itag": 251,
+                        "url": "https://example.com/251.webm",
+                        "contentLength": "123456",
+                        "approxDurationMs": "120000"
+                    }
+                ]
+            }
+        });
+        let stream = pick_audio_for_profile(&resp, DataProfile::High, true, PlayerClient::VisionOs)
+            .expect("stream");
+        assert_eq!(stream.loudness_db, Some(-3.25));
+        assert_eq!(
+            extract_hls_manifest_url(&resp).as_deref(),
+            Some("https://manifest.googlevideo.com/api/manifest/hls_variant/example.m3u8")
+        );
+        assert_eq!(extract_hls_manifest_url(&json!({"streamingData": {"hlsManifestUrl": "  "}})), None);
     }
 }
